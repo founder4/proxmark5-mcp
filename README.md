@@ -16,6 +16,7 @@ anything that cannot be undone.
 | `pm5_run` | Run any of them, with a time limit or in the background |
 | `pm5_task` | Check or stop whatever is in the background |
 | `pm5_identify` · `pm5_dump` | Identify a card and save its content in `captures/` |
+| `pm5_map` | Draw the whole memory of a saved card: what was read, what is missing, keys and permissions |
 | `pm5_sniff` · `pm5_trace` | Listen to reader ↔ card, save the trace and analyse it |
 | `pm5_write_ntag` | Write NTAG pages, with a backup first and verification after |
 | `pm5_emulate` | Emulate a card from a dump |
@@ -56,6 +57,7 @@ It is a safety net against mistakes, not a guarantee: the risk levels come from 
 |---|---|
 | `server.py`, `app.py`, `tools/` | The MCP server and its tools, by area: commands, cards, sniffing and firmware |
 | `engine.py`, `session.py`, `ports.py` | The only ones that open the Proxmark: one session, one command at a time |
+| `cardmap.py` | Draws the memory of a card from a dump, a key file or a Flipper file |
 | `worker.py` | Runs inside the client and passes the commands on |
 | `catalog.py`, `options.py` | Which commands exist, and what their arguments ask for |
 | `risk.py`, `risk_rules.py` | How much harm a command can do: the logic, and the tables it uses |
@@ -72,7 +74,10 @@ It is a safety net against mistakes, not a guarantee: the risk levels come from 
 - Local commands and trace analysis work without the Proxmark connected.
 - Sniffs are saved as soon as they end, in `captures/unsorted/`; when collected they move to their folder.
 - Keys are hidden in the answers **by patterns**: it covers the known formats, not all of them. The files in
-  `captures/` are complete.
+  `captures/` are complete. If you want to see the keys, ask the agent for them (`show_keys`).
+- The client fills what it could not read with zeros or `FF`. `pm5_map` marks it as missing, or as doubtful when the
+  file does not make it clear.
+- Files saved without a path go to `captures/`, not to your home folder. Your client preferences are not changed.
 - `logs/pm5mcp.jsonl` records what changes something, without keys.
 
 ## Good to know
@@ -87,7 +92,7 @@ It is a safety net against mistakes, not a guarantee: the risk levels come from 
 
 ## Status
 Tested with a Proxmark5 with battery module on macOS. On Linux the tests that need no device pass; it has not been tried
-with one. Not tested yet: real cards, flashing bootrom and OS through these tools, DFU recovery and Bluetooth.
+with one. With real cards, only reading an NTAG213 and a MIFARE Classic EV1 has been tried. Not tested yet: flashing bootrom and OS through these tools, DFU recovery and Bluetooth.
 
 ## Development
 ```bash

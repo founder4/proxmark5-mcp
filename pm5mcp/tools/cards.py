@@ -9,7 +9,7 @@ from typing import Annotated, Any, Literal, NamedTuple
 
 from mcp.server.mcpserver import Resolve
 
-from .. import audit, ntag
+from .. import audit, cardmap, ntag
 from ..app import CHANGES, READS, SAVES, engine, in_thread, tool
 from ..errors import PM5Error
 from ..inputs import existing_file, hex_bytes, new_capture, timestamp
@@ -57,6 +57,7 @@ async def pm5_dump(
     name: str,
     folder: str = "",
     key: str = "",
+    show_keys: bool = False,
 ) -> dict[str, Any]:
     """Saves the content of a card in captures/ (binary and JSON), never overwriting.
 
@@ -76,7 +77,19 @@ async def pm5_dump(
         "complete": bool(files) and not PARTIAL_DUMP.search(result.text),
         "files": files,
         "code": result.code,
-    } | present(result.text)
+    } | present(result.text, show_keys=show_keys)
+
+
+@tool(READS)
+async def pm5_map(file: str, show_keys: bool = False) -> dict[str, Any]:
+    """Draws the whole memory of a card from a saved file, by sectors and blocks or by pages.
+
+    It shows what was read and what is missing (??), which keys are known, and what each part asks
+    for. Takes MIFARE Classic, NTAG21x and Ultralight: dumps (.bin, .json), MIFARE key files and
+    Flipper .nfc files. For the card on the antenna, save it first with pm5_dump. Show the table to
+    the user as it comes, in a code block.
+    """
+    return await in_thread(cardmap.draw, existing_file(file), show_keys=show_keys)
 
 
 async def _ntag_permission(pages: dict[str, str]) -> Question:

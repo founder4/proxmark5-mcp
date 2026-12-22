@@ -60,7 +60,7 @@ def data(result):
 async def test_the_tools(tmp_path):
     async with Client(server(tmp_path)) as client:
         tools = (await client.list_tools()).tools
-    assert len(tools) == 14
+    assert len(tools) == 15
     assert all(tool.description and tool.annotations for tool in tools)
     # The agent does not even get to see that permissions exist
     assert not [tool.name for tool in tools if "permission" in json.dumps(tool.input_schema)]
@@ -260,6 +260,35 @@ async def test_local_commands_work_without_the_proxmark(tmp_path):
         result = await client.call_tool("pm5_run", {"command": "hf 14a info"})
     assert result.is_error
     assert "No Proxmark found" in text(result)
+
+
+async def test_files_without_a_path_go_to_captures(tmp_path):
+    root = tmp_path / "with space"
+    home = tmp_path / "home"
+    home.mkdir()
+    workspace = {"PM5MCP_ROOT": str(root), "PM5MCP_CLIENT": str(config.CLIENT)}
+    async with Client(server(home, PM5MCP_PORT="", PM5MCP_NO_USB="1", **workspace)) as client:
+        shown = data(await client.call_tool("pm5_run", {"command": "prefs show"}))["text"]
+    paths = re.findall(r"save path\.+ (.+)", shown)
+    assert paths == [str((root / "captures").resolve())] * 3
+    assert not list(home.rglob("preferences.json"))
+
+
+async def test_the_map_shows_keys_only_if_asked(tmp_path):
+    path = tmp_path / "card.bin"
+    trailer = bytes.fromhex("4D3A99C351DD FF078069 A0A1A2A3A4A5")
+    path.write_bytes((bytes(48) + trailer) * 16)
+    async with Client(without_device(tmp_path)) as client:
+        hidden = text(await client.call_tool("pm5_map", {"file": str(path)}))
+        shown = text(await client.call_tool("pm5_map", {"file": str(path), "show_keys": True}))
+        viewed = {"command": f"hf mf view -v -f {path}"}
+        viewed_hidden = text(await client.call_tool("pm5_run", viewed))
+        viewed_shown = text(await client.call_tool("pm5_run", viewed | {"show_keys": True}))
+    for answer in (hidden, viewed_hidden):
+        assert "4D 3A 99" not in answer
+        assert "4D3A99" not in answer
+    for answer in (shown, viewed_shown):
+        assert "4D 3A 99 C3 51 DD" in answer
 
 
 async def test_a_background_task_is_read_in_parts(tmp_path):

@@ -4,6 +4,8 @@ from pm5mcp import config
 from pm5mcp.redact import redact
 from pm5mcp.session import run_offline
 
+TRAILER = "[=]    0 |   3 | 4D 3A 99 C3 51 DD FF 07 80 69 A0 A1 A2 A3 A4 A5 | M:..Q......i...."
+
 
 @pytest.mark.parametrize(
     ("line", "secret"),
@@ -17,6 +19,17 @@ from pm5mcp.session import run_offline
         ("[=]   Password: 51 24 36 48", "51 24 36 48"),
         ("[=] Pairing............. required, passkey 482913", "482913"),
         ("hf mfu dump -k AABBCCDD --pwd 01020304", "01020304"),
+        ("hf mfu dump -k AABBCCDD --pwd 01020304", "AABBCCDD"),
+        ("hf mf fchk --1k -k ffffffffffff -k a0a1a2a3a4a5", "ffffffffffff"),
+        ("hf mf fchk --1k -k ffffffffffff -k a0a1a2a3a4a5", "a0a1a2a3a4a5"),
+        ("pm5 bwm ble pairing --on -k 482913", "482913"),
+        (
+            "[=] 16 | 1747 | Brute force completed. Key found:          4D3A99C351DD |",
+            "4D3A99C351DD",
+        ),
+        (TRAILER, "4D 3A 99 C3 51 DD"),
+        (TRAILER, "A0 A1 A2 A3 A4 A5"),
+        (TRAILER, "M:..Q."),
     ],
 )
 def test_it_hides_keys(line, secret):
@@ -35,10 +48,18 @@ def test_it_hides_keys(line, secret):
         "[+] 13.56 MHz............. 39.25 V",
         "[=]  04/0x04 | 01 02 03 04 | ....",
         "Block data (4 or 16 hex bytes)",
+        # Block 4 is data, and what is in block 3 of the other are not access bits
+        "[=]    1 |   4 | 4D 3A 99 C3 51 DD FF 07 80 69 A0 A1 A2 A3 A4 A5 | M:..Q......i....",
+        "[=]    0 |   3 | 4D 3A 99 C3 51 DD 00 00 00 00 A0 A1 A2 A3 A4 A5 | M:..Q...........",
+        "[+] Found keys have been dumped to `hf-mf-11223344-key.bin`",
     ],
 )
 def test_it_leaves_the_rest_alone(line):
     assert redact(line) == (line, 0)
+
+
+def test_it_keeps_the_access_bits_of_a_sector():
+    assert redact(TRAILER) == ("[=]    0 |   3 | [hidden] FF 07 80 69 [hidden] |", 2)
 
 
 @pytest.mark.client

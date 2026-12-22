@@ -13,6 +13,7 @@ import os
 import socket
 import threading
 import time
+from pathlib import Path
 
 import pm3
 
@@ -36,6 +37,15 @@ def watch_parent(parent: int) -> None:
     os._exit(1)
 
 
+def save_here(proxmark: "pm3.pm3") -> None:
+    """Without this, files without a path go to the user's home. It lasts as long as the client.
+
+    One by one: given together, the client only takes the last of them.
+    """
+    for kind in ("def", "dump", "trace"):
+        proxmark.console_stream(f'prefs set savepaths --{kind} "{Path.cwd()}"', lambda _: None)
+
+
 def main() -> None:
     threading.Thread(
         target=watch_parent, args=(int(os.environ["PM5MCP_PARENT"]),), daemon=True
@@ -44,6 +54,8 @@ def main() -> None:
     connection.connect(os.environ["PM5MCP_SOCKET"])
     # None opens the library without a device; no argument takes the one the client already opened
     proxmark = pm3.pm3(None) if os.environ.get("PM5MCP_LOCAL") else pm3.pm3()
+
+    save_here(proxmark)
 
     def send(**message: object) -> None:
         connection.sendall((json.dumps(message, ensure_ascii=False) + "\n").encode())

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from .cardmap import BLOCK, KEY, Access
+
 MASK = "[hidden]"
 
 # The group `secret` is what gets masked
@@ -26,11 +28,20 @@ PATTERNS = [
         r"(?i)\b(?:pwd(?:-auth(?: key)?)?|password|passwd|pack|pwd_auth)\b[^\n0-9A-Fa-f]{0,24}"
         r"(?P<secret>(?:0x)?[0-9A-Fa-f]{2}(?:[ :]?[0-9A-Fa-f]{2}){1,15})\b"
     ),
+    # The key given to a command: hf mf fchk -k FFFFFFFFFFFF
+    re.compile(r"(?<!\S)-k[ =]+(?P<secret>[0-9A-Fa-f]{6,})\b"),
     re.compile(r"(?i)\bpasskey\b\D{0,12}(?P<secret>\d{6})\b"),
     re.compile(r"(?i)\bsignature\b[. :]*(?P<secret>[0-9A-F]{64,})"),
     # PWD_AUTH frame of an NTAG/Ultralight in a trace: 1B + 4 bytes
     re.compile(r"\| Rdr \|1B {1,2}(?P<secret>[0-9A-Fa-f]{2}(?: {1,2}[0-9A-Fa-f]{2}){3})"),
 ]
+# Brute force completed. Key found:     FFFFFFFFFFFF |   (anywhere in a line that talks about keys)
+KEY_LINE = re.compile(r"(?i)\bkeys?\b")
+CLASSIC_KEY = re.compile(r"\b(?P<secret>[0-9A-Fa-f]{12})\b")
+# [=]    0 |   3 | FF FF FF FF FF FF FF 07 80 69 FF FF FF FF FF FF | ................
+BLOCK_ROW = re.compile(
+    r"(?P<start>^\[=\][\s\d|]*?\b(?P<block>\d+) \| )(?P<data>(?:[0-9A-Fa-f]{2} ){16})\|.*"
+)
 # The tag answers PWD_AUTH with the PACK, which is 2 bytes, and the CRC
 PACK_ANSWER = re.compile(r"(?<=\| Tag \|)(?P<secret>[0-9A-Fa-f]{2} {1,2}[0-9A-Fa-f]{2})(?= )")
 
@@ -47,12 +58,24 @@ def redact(text: str) -> tuple[str, int]:
             pack_comes_next = False
         elif "| Rdr |" in line:
             pack_comes_next = "| Rdr |1B " in line
-        masked = line
+        if KEY_LINE.search(line):
+            patterns = [*patterns, CLASSIC_KEY]
+        masked = BLOCK_ROW.sub(_mask_trailer, line)
+        total += 2 * (masked != line)
         for pattern in patterns:
             masked, count = pattern.subn(_mask, masked)
             total += count
         lines.append(masked)
     return "\n".join(lines), total
+
+
+def _mask_trailer(match: re.Match[str]) -> str:
+    """The last block of each MIFARE Classic sector holds both keys, and its text shows them too."""
+    block, data = int(match["block"]), match["data"].split()
+    is_last = block % 4 == 3 if block < 128 else block % 16 == 15
+    if not is_last or not Access.of([int(byte, 16) for byte in data]):
+        return match[0]
+    return f"{match['start']}{MASK} {' '.join(data[KEY : BLOCK - KEY])} {MASK} |"
 
 
 def _mask(match: re.Match[str]) -> str:

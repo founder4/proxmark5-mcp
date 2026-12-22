@@ -16,6 +16,7 @@ confirmas lo que no se puede deshacer. Las herramientas y sus respuestas están 
 | `pm5_run` | Ejecutar cualquiera de ellos, con límite de tiempo o en segundo plano |
 | `pm5_task` | Ver o parar lo que haya en segundo plano |
 | `pm5_identify` · `pm5_dump` | Identificar una tarjeta y guardar su contenido en `captures/` |
+| `pm5_map` | Dibujar la memoria completa de una tarjeta guardada: qué se ha leído, qué falta, claves y permisos |
 | `pm5_sniff` · `pm5_trace` | Escuchar lector ↔ tarjeta, guardar la traza y analizarla |
 | `pm5_write_ntag` | Escribir páginas NTAG, con copia previa y verificación |
 | `pm5_emulate` | Emular una tarjeta desde un volcado |
@@ -58,12 +59,16 @@ Es una red contra errores, no una garantía: el riesgo se decide con reglas, y a
 - `pm5_dump` dice si el volcado está completo (`complete`): si hay bloques protegidos, el cliente guarda lo que ha podido
   leer.
 - Si otro programa tiene abierto el puerto, espera hasta 12 s y, si no lo suelta, dice cuál es.
-- Las claves se ocultan en las respuestas **por patrones**: cubre los formatos conocidos, no todos.
+- Las claves se ocultan en las respuestas **por patrones**: cubre los formatos conocidos, no todos. Si quieres verlas,
+  pídeselas al agente (`show_keys`).
+- El cliente rellena con ceros o `FF` lo que no ha podido leer. `pm5_map` lo marca como pendiente, o como dudoso si el
+  archivo no lo deja claro.
+- Los archivos sin ruta se guardan en `captures/`, no en tu carpeta personal. Tus preferencias del cliente no cambian.
 - `captures/`, `firmware/` y `logs/` pueden contener claves y datos únicos de tu aparato: no los publiques.
 
 ## Estado
 Probado con una Proxmark5 con módulo de batería en macOS. En Linux pasan las pruebas sin aparato; con aparato no se ha
-probado. Sin probar todavía: tarjetas reales, flashear bootrom y OS con estas herramientas, recuperación por DFU y
+probado. Con tarjetas reales solo se ha probado a leer una NTAG213 y una MIFARE Classic EV1. Sin probar todavía: flashear bootrom y OS con estas herramientas, recuperación por DFU y
 Bluetooth.
 
 El funcionamiento interno y cómo colaborar están en la [guía en inglés](README.md). Licencia: GPL-3.0-or-later.
