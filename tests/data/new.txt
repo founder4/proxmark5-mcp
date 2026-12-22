@@ -1,0 +1,177 @@
+[=] No preferences file will be loaded
+[+] execute command from commandline: hw version; hw status; pm5 bwm -h; hw tune
+
+[+] Using UART port /dev/tty.usbmodem21101
+[+] Communicating with PM3 over USB-CDC
+[+] Max frame size: 4064 bytes
+[+] Emulator memory: 8192 bytes
+[=] No history will be recorded
+[usb|script] pm5 --> hw version
+
+ [ Proxmark5 ]
+
+ [ Client ]
+  Iceman/master/v4.23346-2090-g2b427737a-suspect 2026-12-22 15:45:51 be9a47daa
+  Compiler.................. Clang/LLVM Apple LLVM 21.0.0 (clang-2100.5.3.3)
+  Platform.................. OSX / aarch64
+  Readline support.......... present
+  QT GUI support............ present
+  Native BT support......... present (CoreBluetooth BLE)
+  Python script support..... present ( 3.15.3 )
+  Python SWIG support....... present
+  Lua script support........ present ( 5.4.7 )
+  Lua SWIG support.......... present
+
+ [ Model ]
+  Firmware.................. PM5
+  External flash............ present
+
+ [ ARM ]
+  Bootrom.... Iceman/master/v4.23346-2090-g2b427737a-suspect 2026-12-22 15:45:44 be9a47daa
+  OS......... Iceman/master/v4.23346-2090-g2b427737a-suspect 2026-12-22 15:45:46 be9a47daa
+  Compiler... GCC 13.3.1 20240614
+
+ [ FPGA ] 
+  Usercode... 0x0000817E ( ok )
+
+ [ Hardware ]
+  --= uC: AT32F437
+  --= Nonvolatile Program Memory Size: 1024 KB, Used: 384009 bytes (37%)
+  --= Processor Unique ID: 0x1122334455667788
+
+[usb|script] pm5 --> hw status
+[#] Memory
+[#]   BigBuf_size............. 382.9 KB
+[#]   Available memory........ 382.9 KB
+[#]   Emulator memory......... 8.0 KB ( not allocated )
+[#] Tracing
+[#]   tracing ................ yes
+[#]   traceLen ............... 0
+[#] Current FPGA image
+[#]   mode.................... All-In-One
+[#]   usercode................ 0x0000817E
+[#] Flash memory
+[#]   Baudrate................ 24 MHz
+[#]   Init.................... ok
+[#]   Mfr ID / Dev ID......... EF / 14
+[#]   JEDEC Mfr ID / Dev ID... EF / 4015
+[#]   Memory size............. 2.00 MB ( 32 pages * 64 KB )
+[#]   Unique ID (be).......... 0x1122334455667788
+[#] LF Sampling config
+[#]   [q] divisor............. 95 ( 125.00 kHz )
+[#]   [b] bits per sample..... 8
+[#]   [d] decimation.......... 1
+[#]   [a] averaging........... yes
+[#]   [t] trigger threshold... 0
+[#]   [s] samples to skip..... 0 
+[#] 
+[#] LF T55XX config
+[#]            [r]               [a]   [b]   [c]   [d]   [e]   [f]   [g]
+[#]            mode            |start|write|write|write| read|write|write
+[#]                            | gap | gap |  0  |  1  | gap |  2  |  3
+[#] ---------------------------+-----+-----+-----+-----+-----+-----+------
+[#] fixed bit length (default) |  29 |  17 |  15 |  47 |  15 | n/a | n/a | 
+[#]     long leading reference |  29 |  17 |  15 |  47 |  15 | n/a | n/a | 
+[#]               leading zero |  29 |  17 |  15 |  40 |  15 | n/a | n/a | 
+[#]    1 of 4 coding reference |  29 |  17 |  15 |  31 |  15 |  47 |  63 | 
+[#] 
+[#] HF 14a config
+[#]   [a] Anticol override........... std    ( follow standard )
+[#]   [b] BCC override............... std    ( follow standard )
+[#]   [2] CL2 override............... std    ( follow standard )
+[#]   [3] CL3 override............... std    ( follow standard )
+[#]   [r] RATS override.............. std    ( follow standard )
+[#]   [m] Magsafe polling............ disabled
+[#]   [p] Polling loop annotation.... disabled
+[#] HF 14b config
+[#]   [p] Polling loop annotation.... disabled
+[#] Battery
+[#]   Charge.............. 0 %  3.40 V  37.9 C  charging 134 mA
+[#]   Capacity............ 0 / 474 mAh, health 94 %
+[#] BWM
+[#]   Firmware............ 1, link 921.6 kbps, BLE advertising
+[#] Power
+[#]   Power save.......... on, auto-off on USB unplug
+[#]   Flipper............. not attached
+[#]   USB device.......... none
+[#] Transfer Speed
+[#]   Sending packets to client...
+[#]   Time elapsed................... 501ms
+[#]   Bytes transferred.............. 540512
+[#]   Frames sent.................... 133 ( 4076 bytes )
+[#]   Transfer Speed PM3 -> Client... 1.02 MB/s
+[#]   Frame rate..................... 265 frames/s
+[#] Various
+[#]   Max stack usage..... 20704 / 65528 bytes
+[#]   Debug log level..... 1 ( error )
+[#]   ToSendMax........... -1
+[#]   ToSend BUFFERSIZE... 8128
+[#]   14443-4 retrans..... 0 asked, 0 still lost
+[#] Installed StandAlone Mode
+[#]   LF HID26 standalone - aka SamyRun (Samy Kamkar)
+[#] Flash memory dictionary loaded
+[#]   Mifare... 0 keys - dict_mf.bin
+[#]   T55xx.... 0 keys - dict_t55xx.bin
+[#]   iClass... 0 keys - dict_iclass.bin
+[#]   UL-C..... 0 keys - dict_mfulc.bin
+[#]   UL-AES... 0 keys - dict_mfulaes.bin
+[#] 
+[usb|script] pm5 --> pm5 bwm -h
+
+help             This help
+ble              { BLE: on/off, pairing, bonded devices, TX power... }
+charge           Enable/disable battery charging (one-shot)
+idle             Show/set power-off after idle on battery
+info             Show BWM chip, heap, forwarding and runtime stats
+name             Get/set the BWM BLE advertising name
+powersave        Show/set the BWM power-save switch (DFS, light sleep, slow adv)
+setcap           Set fuel-gauge design capacity (run once after battery change)
+unplug           Show/set power-off when the USB cable is pulled
+upgrade          Reflash BWM (ESP32) firmware over the BWM link, no header
+vchg             Set charger charge-voltage target (default 4200 mV)
+wifi             { WiFi: on/off, status, modem sleep... }
+
+[usb|script] pm5 --> hw tune
+
+[=] -------- Reminder ----------------------------
+[=] `hw tune` doesn't actively tune your antennas.
+[=] It's only informative.
+[=] Measuring antenna characteristics...
+
+[\]  20
+[|]  19
+[/]  18
+[-]  17
+[\]  16
+[|]  15
+[/]  14
+[-]  13
+[\]  12
+[|]  11
+[/]  10
+
+[=] -------- LF Antenna ----------
+[+] 125.00 kHz ........... 24.29 V
+[+] 134.83 kHz ........... 24.62 V
+[+] 122.45 kHz optimal.... 24.20 V
+[+] 
+[+] Approx. Q factor measurement
+[+] Frequency bandwidth... 4.3
+[+] Peak voltage.......... 7.0
+[+] LF antenna............ ok
+
+[=] -------- HF Antenna ----------
+[+] 13.56 MHz............. 39.25 V
+[+] 
+[+] Approx. Q factor measurement
+[+] Peak voltage.......... 11.4
+[+] HF antenna ( ok )
+
+[=] -------- LF tuning graph ------------
+[+] Orange line - divisor 95 / 125.00 kHz
+[+] Blue line - divisor   88 / 134.83 kHz
+
+[=] No plot window for a single command or script, add -i to keep the client open
+
+[=] Q factor must be measured without tag on the antenna
+

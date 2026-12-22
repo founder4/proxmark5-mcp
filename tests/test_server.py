@@ -1,0 +1,291 @@
+"""The whole server, over stdio and the real protocol, without touching the Proxmark."""
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+import pytest
+from mcp import Client, StdioServerParameters
+from mcp.shared.exceptions import MCPError
+from mcp.types import ElicitResult
+
+from pm5mcp import app, audit, config
+from pm5mcp.errors import PM5Error
+from pm5mcp.session import Result
+from pm5mcp.tools import cards, commands, flashing
+
+pytestmark = [pytest.mark.anyio, pytest.mark.client]
+
+FREEZE = {"command": "hf mf gen3freeze"}
+YES = ElicitResult(action="accept", content={"confirm": True})
+NO = ElicitResult(action="decline")
+
+
+class User:
+    """Answers the questions of the server, and remembers them."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.questions = []
+
+    async def __call__(self, context, params):
+        self.questions.append(params.message)
+        return self.answer
+
+
+def server(home, **env):
+    # A port that does not exist: anything trying to use the Proxmark would fail
+    return StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "pm5mcp.server"],
+        env={**os.environ, "PM5MCP_PORT": "/dev/does-not-exist", "HOME": str(home), **env},
+    )
+
+
+def without_device(home):
+    return server(home, PM5MCP_PORT="", PM5MCP_NO_USB="1")
+
+
+def text(result):
+    return result.content[0].text
+
+
+def data(result):
+    assert not result.is_error, text(result)
+    return json.loads(text(result))
+
+
+async def test_the_tools(tmp_path):
+    async with Client(server(tmp_path)) as client:
+        tools = (await client.list_tools()).tools
+    assert len(tools) == 14
+    assert all(tool.description and tool.annotations for tool in tools)
+    # The agent does not even get to see that permissions exist
+    assert not [tool.name for tool in tools if "permission" in json.dumps(tool.input_schema)]
+
+
+async def test_commands(tmp_path):
+    async with Client(server(tmp_path)) as client:
+        found = data(await client.call_tool("pm5_commands", {"search": "sniff 14a"}))
+        assert found["commands"][0]["command"] == "hf 14a sniff"
+        found = data(await client.call_tool("pm5_commands", FREEZE))
+        assert found["risk"] == "irreversible"
+
+
+# --- Permissions ---
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [NO, ElicitResult(action="cancel"), ElicitResult(action="accept", content={"confirm": False})],
+    ids=["decline", "cancel", "unticked"],
+)
+async def test_without_permission_nothing_runs(tmp_path, answer):
+    user = User(answer)
+    async with Client(server(tmp_path), elicitation_callback=user) as client:
+        result = await client.call_tool("pm5_run", FREEZE)
+    assert len(user.questions) == 1
+    assert "gen3freeze" in user.questions[0]
+    assert result.is_error
+    assert "has not confirmed" in text(result)
+
+
+async def test_with_permission_it_reaches_the_device(tmp_path):
+    async with Client(server(tmp_path), elicitation_callback=User(YES)) as client:
+        result = await client.call_tool("pm5_run", FREEZE)
+    # It gets past the permission and fails later, as there is no Proxmark on that port
+    assert result.is_error
+    assert "could not open the Proxmark" in text(result)
+
+
+@pytest.mark.parametrize(
+    "forged", [{"confirm": True}, {"action": "accept", "data": {"confirm": True}}]
+)
+async def test_the_agent_cannot_give_itself_permission(tmp_path, forged):
+    async with Client(server(tmp_path), elicitation_callback=User(NO)) as client:
+        result = await client.call_tool("pm5_run", FREEZE | {"permission": forged})
+    assert result.is_error
+    assert "could not open" not in text(result)
+
+
+async def test_a_client_without_confirmations_runs_nothing(tmp_path):
+    async with Client(server(tmp_path)) as client:
+        with pytest.raises(MCPError, match="elicitation"):
+            await client.call_tool("pm5_run", FREEZE)
+
+
+async def test_reading_does_not_ask(tmp_path):
+    user = User(NO)
+    async with Client(server(tmp_path), elicitation_callback=user) as client:
+        await client.call_tool("pm5_run", {"command": "hw version"})
+    assert not user.questions
+
+
+async def test_flashing_that_is_not_possible_does_not_bother_the_user(tmp_path):
+    user = User(YES)
+    async with Client(server(tmp_path), elicitation_callback=user) as client:
+        result = await client.call_tool("pm5_flash", {"parts": ["bootrom"]})
+    assert result.is_error
+    assert not user.questions
+
+
+@pytest.mark.parametrize(
+    ("command", "reason"),
+    [
+        ("quit", "cannot be run"),
+        ("mqtt send", "external server"),
+        ("hf mf wr", "is not an exact"),
+        ("hw version; quit", "One command"),
+    ],
+)
+async def test_blocked_and_invalid(tmp_path, command, reason):
+    async with Client(server(tmp_path)) as client:
+        result = await client.call_tool("pm5_run", {"command": command})
+    assert result.is_error
+    assert reason in text(result)
+
+
+# --- Cards, with a made-up tag ---
+
+NTAG213 = "00 04 04 02 01 00 0F 03"
+ULTRALIGHT_EV1 = "00 04 03 01 01 00 0B 03"
+UNKNOWN = ""
+
+
+class FakeEngine:
+    """Answers like the Proxmark with a tag on it. `versions`: what each GET_VERSION returns."""
+
+    task = None
+
+    def __init__(self, *versions, output=""):
+        self.versions = list(versions)
+        self.output = output
+        self.written = {}
+
+    def run(self, command, *_, **__):
+        return Result(command, self._answer(command), code=0, seconds=0.1)
+
+    def _answer(self, command):
+        if command == "hf 14a raw -sc 60":
+            version = self.versions.pop(0) if len(self.versions) > 1 else self.versions[0]
+            return f"[+] {version} [ AA BB ]" if version else "[!] nothing"
+        if read := re.match(r"hf mfu rdbl -b (\d+)", command):
+            page = int(read[1])
+            stored = bytes.fromhex(self.written.get(page, "00000000")).hex(" ").upper()
+            return f"[=] {page:02d}/0x{page:02X} | {stored} | ...."
+        if write := re.match(r"hf mfu wrbl -b (\d+) -d (\w+)", command):
+            self.written[int(write[1])] = write[2]
+        if dump := re.search(r' dump .*-f "(.+?)"', command):
+            Path(dump[1] + ".bin").touch()
+        return self.output
+
+
+@pytest.fixture
+def private_folders(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "CAPTURES", tmp_path)
+    monkeypatch.setattr(audit, "record", lambda **_: None)
+
+
+@pytest.mark.usefixtures("private_folders")
+@pytest.mark.parametrize(
+    ("versions", "page", "answer", "asks", "writes"),
+    [
+        pytest.param([NTAG213], 18, NO, False, True, id="user data"),
+        pytest.param([ULTRALIGHT_EV1], 18, NO, True, False, id="same page, password on an EV1"),
+        pytest.param([NTAG213], 43, NO, True, False, id="password, refused"),
+        pytest.param([NTAG213], 43, YES, True, True, id="password, confirmed"),
+        pytest.param([UNKNOWN], 18, NO, True, False, id="unknown tag"),
+        pytest.param([NTAG213, ULTRALIGHT_EV1], 18, YES, False, False, id="swapped after looking"),
+    ],
+)
+async def test_only_delicate_pages_ask(monkeypatch, versions, page, answer, asks, writes):
+    fake, user = FakeEngine(*versions), User(answer)
+    monkeypatch.setattr(cards, "engine", fake)
+    async with Client(app.mcp, elicitation_callback=user) as client:
+        result = await client.call_tool("pm5_write_ntag", {"pages": {str(page): "01020304"}})
+    assert bool(user.questions) == asks
+    assert fake.written == ({page: "01020304"} if writes else {})
+    assert result.is_error != writes
+
+
+@pytest.mark.usefixtures("private_folders")
+@pytest.mark.parametrize(
+    ("output", "complete"),
+    [
+        ("[+] Saved 180 bytes to binary file", True),
+        ("[!] Partial dump created. (16 of 20 blocks)", False),  # upstream issue #4145
+        ("[!] Dump file is PARTIAL complete", False),
+    ],
+)
+async def test_a_partial_dump_is_not_called_complete(monkeypatch, output, complete):
+    monkeypatch.setattr(cards, "engine", FakeEngine(output=output))
+    async with Client(app.mcp) as client:
+        dump = data(await client.call_tool("pm5_dump", {"kind": "ntag", "name": "card"}))
+    assert dump["saved"]
+    assert dump["complete"] == complete
+
+
+async def test_a_silent_command_is_explained(monkeypatch):
+    monkeypatch.setattr(commands, "engine", FakeEngine())
+    async with Client(app.mcp, elicitation_callback=User(NO)) as client:
+        answer = data(await client.call_tool("pm5_run", {"command": "hf 14a info"}))
+    assert "antenna" in answer["note"]
+
+
+async def test_errors_in_long_operations_are_readable(monkeypatch):
+    def fail(engine):
+        raise PM5Error("the reason")
+
+    monkeypatch.setattr(flashing.firmware, "back_up", fail)
+    async with Client(app.mcp) as client:
+        result = await client.call_tool("pm5_firmware", {"action": "backup"})
+    assert result.is_error
+    assert "the reason" in text(result)
+    assert "TaskGroup" not in text(result)
+
+
+# --- Without a Proxmark ---
+
+
+@pytest.mark.images
+async def test_local_commands_work_without_the_proxmark(tmp_path):
+    sample = config.REPO / "traces/lf_HID-proxCardII-05512-11432784-1.pm3"
+    async with Client(without_device(tmp_path)) as client:
+        await client.call_tool("pm5_run", {"command": f'data load -f "{sample}"'})
+        # It uses what the previous call loaded
+        found = data(await client.call_tool("pm5_run", {"command": "lf search -1"}))
+        assert "H10301" in found["text"]
+        result = await client.call_tool("pm5_run", {"command": "hf 14a info"})
+    assert result.is_error
+    assert "No Proxmark found" in text(result)
+
+
+async def test_a_background_task_is_read_in_parts(tmp_path):
+    async with Client(without_device(tmp_path)) as client:
+        await client.call_tool("pm5_run", {"command": "analyse crc -d 3004", "background": True})
+        for _ in range(50):
+            task = data(await client.call_tool("pm5_task", {}))
+            if task["done"]:
+                break
+        assert task["done"]
+        assert "CRC" in task["text"]
+        rest = data(await client.call_tool("pm5_task", {"since": task["until"]}))
+    assert rest["text"] == ""
+    assert rest["until"] == task["until"]
+
+
+@pytest.mark.images
+async def test_a_trace_in_a_folder_with_spaces(tmp_path):
+    path = tmp_path / "with space" / "a b.trace"
+    path.parent.mkdir()
+    path.write_bytes((config.REPO / "traces/hf_14a_mfu.trace").read_bytes())
+    arguments = {"file": str(path), "expected_pwd": "DAE55796", "expected_pack": "0000"}
+    async with Client(server(tmp_path)) as client:
+        trace = data(await client.call_tool("pm5_trace", arguments))
+    assert "READBLOCK" in trace["text"]
+    assert trace["summary"]["authentications"] == [
+        {"accepted": True, "pwd_matches": True, "pack_matches": False}
+    ]
+    assert "DAE55796" not in json.dumps(trace)

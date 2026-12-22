@@ -1,0 +1,74 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pm5mcp"
+version = "0.1.0"
+description = "Local MCP server for the Proxmark5 (Iceman client)"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = ["mcp>=2.4,<3"]
+keywords = ["mcp", "proxmark", "proxmark5", "rfid", "nfc"]
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Topic :: Security",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+dev = ["pytest", "ruff", "mypy"]
+
+[project.scripts]
+pm5mcp = "pm5mcp.server:main"
+
+[tool.setuptools.packages.find]
+include = ["pm5mcp*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "client: needs the built proxmark3 client",
+    "images: needs the built Proxmark3 source tree",
+    "hardware: needs the Proxmark connected (pytest -m hardware)",
+]
+addopts = "-m 'not hardware'"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W", "I", "N",       # pycodestyle, pyflakes, import order, names
+    "UP", "B", "C4", "SIM", "RET", # modern syntax and common mistakes
+    "PTH", "PT", "ARG", "ERA",     # pathlib, pytest style, unused arguments, commented-out code
+    "ANN", "FBT", "BLE",           # annotations, boolean arguments, blind excepts
+    "C90", "PL", "RUF",            # complexity
+]
+ignore = [
+    "ANN401",  # client data is dynamic: Any is honest
+    "PLR2004", # sizes of a format next to the code that reads it are clearer than named constants
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 7
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ANN", "ARG", "FBT", "PLC0415"]
+"pm5mcp/tools/*" = ["FBT001", "FBT002"] # MCP always passes tool arguments by name
+
+[tool.mypy]
+strict = true
+files = ["pm5mcp"]
+
+[[tool.mypy.overrides]]
+module = "pm3"
+ignore_missing_imports = true

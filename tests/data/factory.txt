@@ -1,0 +1,124 @@
+##### hw version
+[=] No preferences file will be loaded
+[+] execute command from commandline: hw version
+
+[+] Using UART port /dev/tty.usbmodem21101
+[+] Communicating with PM3 over USB-CDC
+[+] Max frame size: 4064 bytes
+[+] Emulator memory: 8192 bytes
+[=] No history will be recorded
+[usb|script] pm5 --> hw version
+
+ [ Proxmark5 ]
+
+ [ Client ]
+  Iceman/master/v4.23346-2090-g2b427737a-suspect 2026-12-22 15:45:51 be9a47daa
+  Compiler.................. Clang/LLVM Apple LLVM 21.0.0 (clang-2100.5.3.3)
+  Platform.................. OSX / aarch64
+  Readline support.......... present
+  QT GUI support............ present
+  Native BT support......... present (CoreBluetooth BLE)
+  Python script support..... present ( 3.15.3 )
+  Python SWIG support....... present
+  Lua script support........ present ( 5.4.7 )
+  Lua SWIG support.......... present
+
+ [ Model ]
+  Firmware.................. PM5
+  External flash............ present
+
+ [ ARM ]
+  Bootrom.... Iceman/master/v4.21611-878-gc966a5475-suspect 2026-08-28 16:51:22 75902f28b
+  OS......... Iceman/master/v4.21611-1911-g23ce7229a-suspect 2026-10-18 13:15:17 ec35138f0
+  Compiler... GCC 15.3.1 20260627
+
+
+ [ Hardware ]
+  --= uC: AT32F437
+  --= Nonvolatile Program Memory Size: 1024 KB, Used: 346672 bytes (33%)
+  --= Processor Unique ID: 0x1122334455667788
+
+[!] ARM firmware does not match the source at the time the client was compiled
+[!] Make sure to flash a correct and up-to-date version
+
+##### hw status
+[=] No preferences file will be loaded
+[+] execute command from commandline: hw status
+
+[+] Using UART port /dev/tty.usbmodem21101
+[+] Communicating with PM3 over USB-CDC
+[+] Max frame size: 4064 bytes
+[+] Emulator memory: 8192 bytes
+[=] No history will be recorded
+[usb|script] pm5 --> hw status
+[#] Memory
+[#]   BigBuf_size............. 433196
+[#]   Available memory........ 425068
+[#]   Emulator memory......... 8192 ( not allocated )
+[#] Tracing
+[#]   tracing ................ yes
+[#]   traceLen ............... 0
+[#] Current FPGA image
+[#]   mode.................... All-In-One
+[#] Flash memory
+[#]   Baudrate................ 24 MHz
+[#]   Init.................... ok
+[#]   Mfr ID / Dev ID......... EF / 14
+[#]   JEDEC Mfr ID / Dev ID... EF / 4015
+[#]   Memory size............. 2048 Kb ( 32 pages * 64k )
+[#]   Unique ID (be).......... 0x1122334455667788
+[#] LF Sampling config
+[#]   [q] divisor............. 95 ( 125.00 kHz )
+[#]   [b] bits per sample..... 8
+[#]   [d] decimation.......... 1
+[#]   [a] averaging........... yes
+[#]   [t] trigger threshold... 0
+[#]   [s] samples to skip..... 0 
+[#] 
+[#] LF T55XX config
+[#]            [r]               [a]   [b]   [c]   [d]   [e]   [f]   [g]
+[#]            mode            |start|write|write|write| read|write|write
+[#]                            | gap | gap |  0  |  1  | gap |  2  |  3
+[#] ---------------------------+-----+-----+-----+-----+-----+-----+------
+[#] fixed bit length (default) |  29 |  17 |  15 |  47 |  15 | n/a | n/a | 
+[#]     long leading reference |  29 |  17 |  15 |  47 |  15 | n/a | n/a | 
+[#]               leading zero |  29 |  17 |  15 |  40 |  15 | n/a | n/a | 
+[#]    1 of 4 coding reference |  29 |  17 |  15 |  31 |  15 |  47 |  63 | 
+[#] 
+[#] HF 14a config
+[#]   [a] Anticol override........... std    ( follow standard )
+[#]   [b] BCC override............... std    ( follow standard )
+[#]   [2] CL2 override............... std    ( follow standard )
+[#]   [3] CL3 override............... std    ( follow standard )
+[#]   [r] RATS override.............. std    ( follow standard )
+[#]   [m] Magsafe polling............ disabled
+[#]   [p] Polling loop annotation.... disabled
+[#] HF 14b config
+[#]   [p] Polling loop annotation.... disabled
+[#] Power
+[#]   Power-save idle..... enabled
+[#]   Core clock.......... 288 MHz active, 48 MHz idle ( PLL off, LDO 1.1 V )
+[#]   Uptime.............. 27211 ms
+[#]   Idle at 48 MHz...... 82.9 % ( 5 downclocks )
+[#]   Halted in WFI....... 94.0 % ( 26294 sleeps )
+[#] Transfer Speed
+[#]   Sending packets to client...
+[#]   Time elapsed................... 501ms
+[#]   Bytes transferred.............. 540512
+[#]   Frames sent.................... 133 ( 4076 bytes )
+[#]   Transfer Speed PM3 -> Client... 1078866 bytes/s
+[#]   Frame rate..................... 265 frames/s
+[#] Various
+[#]   Max stack usage..... 21008 / 65528 bytes
+[#]   Debug log level..... 1 ( error )
+[#]   ToSendMax........... -1
+[#]   ToSend BUFFERSIZE... 8128
+[#] Installed StandAlone Mode
+[#]   LF HID26 standalone - aka SamyRun (Samy Kamkar)
+[#] Flash memory dictionary loaded
+[#]   Mifare... 0 keys - dict_mf.bin
+[#]   T55xx.... 0 keys - dict_t55xx.bin
+[#]   iClass... 0 keys - dict_iclass.bin
+[#]   UL-C..... 0 keys - dict_mfulc.bin
+[#]   UL-AES... 0 keys - dict_mfulaes.bin
+[#] 
