@@ -1,6 +1,6 @@
 name: CI
 
-on: [push, pull_request]
+on: [push, pull_request, workflow_dispatch]
 
 permissions:
   contents: read
@@ -9,8 +9,8 @@ jobs:
   checks:
     strategy:
       matrix:
-        # GitHub is short of macOS machines, and cancels what waits too long: only one, on main
-        os: ${{ fromJSON(github.ref == 'refs/heads/main' && '["ubuntu-latest", "macos-latest"]' || '["ubuntu-latest"]') }}
+        # macOS only by hand ("Run workflow"): GitHub is short of machines, and cancels what waits too long
+        os: ["${{ github.event_name == 'workflow_dispatch' && 'macos-latest' || 'ubuntu-latest' }}"]
         python: ["3.11", "3.14"]
         exclude:
           - os: macos-latest
