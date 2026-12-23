@@ -1,3 +1,4 @@
+import os
 import re
 
 import pytest
@@ -44,9 +45,25 @@ def test_search():
 
 def test_a_missing_client_is_explained(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "CLIENT", tmp_path / "proxmark3")
-    catalog.load.cache_clear()
     with pytest.raises(PM5Error, match="PM5MCP_CLIENT"):
         catalog.load()
+
+
+def test_a_client_built_again_is_asked_again(tmp_path, monkeypatch):
+    """Even if it happens outside, with the server running."""
+    client = tmp_path / "proxmark3"
+    client.touch()
+    answers = iter([{"old": {}}, {"new": {}}])
+    monkeypatch.setattr(config, "CLIENT", client)
+    monkeypatch.setattr(config, "CATALOG", tmp_path / "commands.json")
+    monkeypatch.setattr(
+        catalog,
+        "generate",
+        lambda: {name: {"summary": "", "offline": True} for name in next(answers)},
+    )
+    assert list(catalog.load()) == list(catalog.load()) == ["old"]
+    os.utime(client, ns=(1, 1))
+    assert list(catalog.load()) == ["new"]
 
 
 def test_an_option_with_a_plus_sign():

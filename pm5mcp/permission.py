@@ -11,7 +11,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
 from . import audit
-from .redact import redact
+from .redact import redact_command
 
 TICK = "Yes, I want to do this"
 
@@ -35,7 +35,7 @@ def require(permission: Permission, action: str) -> None:
     if isinstance(permission, AcceptedElicitation) and permission.data.confirm:
         return
     unticked = isinstance(permission, AcceptedElicitation)
-    action, _ = redact(action)
+    action = redact_command(action, hide_data=True)
     audit.record(action="rejected", what=action, unticked=unticked)
     why = ""
     if unticked:

@@ -54,3 +54,26 @@ def test_a_truncated_trace_is_rejected(tmp_path):
     path.write_bytes(frame(bytes.fromhex("A20801020304"))[:12])
     with pytest.raises(PM5Error, match="truncated"):
         traces.read(path)
+
+
+EV1 = bytes.fromhex("0004030101000B03")
+NTAG213 = bytes.fromhex("0004040201000F03")
+
+
+@pytest.mark.parametrize(
+    ("version", "pages", "hidden"),
+    [
+        (EV1, [6, 18, 19], [18, 19]),
+        (NTAG213, [18, 19, 43, 44], [43, 44]),
+        # It does not say its model, but it has more pages than an EV1
+        (None, [18, 43], [43]),
+        (None, [18], [18]),
+        (None, [44, 45, 46, 47], [44, 45, 46, 47]),
+    ],
+)
+def test_the_secret_pages_depend_on_the_model(tmp_path, version, pages, hidden):
+    path = tmp_path / "x.trace"
+    asked = frame(b"\x60") + frame(version, from_tag=True) if version else b""
+    path.write_bytes(asked + b"".join(frame(bytes([0xA2, page, 1, 2, 3, 4])) for page in pages))
+    writes = traces.summarize_ntag(traces.read(path))["writes"]
+    assert [write["page"] for write in writes if write["data"] == "[hidden]"] == hidden

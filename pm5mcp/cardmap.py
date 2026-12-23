@@ -119,7 +119,8 @@ def _classic_memory(data: bytes) -> Memory:
         trailer = units[blocks[-1]]
         access = Access.of(trailer)
         for number in blocks[:-1]:
-            unread = access is None or access.block(number - blocks[0], len(blocks)) == NO_ACCESS
+            readers = access.data(number - blocks[0], len(blocks))[0] if access else "-"
+            unread = readers == "-" or (readers == "B" and not any(trailer[-KEY:]))
             if unread and not any(units[number]):
                 units[number] = [None] * BLOCK
         if access is None and not any(trailer[KEY : KEY + 4]):
@@ -211,23 +212,28 @@ def _sectors(count: int) -> list[range]:
 def _classic(memory: Memory, *, show_keys: bool) -> dict[str, Any]:
     table = Table(("sec", "blk", "data", "read", "write", "notes"))
     keys: Counter[str] = Counter()
+    doubtful = 0
     for sector, blocks in enumerate(_sectors(len(memory.units))):
         trailer = memory.units[blocks[-1]]
         access = Access.of(trailer)
-        rows = []
-        for number in blocks[:-1]:
-            position = number - blocks[0]
-            read, write = access.data(position, len(blocks)) if access else ("?", "?")
-            data = memory.units[number]
-            rows.append(Row(number, (_hex(data), read, write, _block_note(number, data, read))))
-        table.add(rows, sector)
-
         b_is_certain = not memory.ff_may_be_unknown or bool(access and access.key_b_is_readable)
         states = (
             _key_state(trailer[:KEY], certain=not memory.only_keys),
             _key_state(trailer[-KEY:], certain=b_is_certain),
         )
         keys.update(states)
+        rows = []
+        for number in blocks[:-1]:
+            position = number - blocks[0]
+            read, write = access.data(position, len(blocks)) if access else ("?", "?")
+            data = memory.units[number]
+            note = _block_note(number, data, read)
+            if read == "B" and states[1] == "default?" and not any(data):
+                doubtful += 1
+                note = "empty, or not read: it asks for key B, which may be missing"
+            rows.append(Row(number, (_hex(data), read, write, note)))
+        table.add(rows, sector)
+
         cells = (
             _trailer(trailer, show_keys=show_keys),
             *(TRAILER_ACCESS[access.condition(3)] if access else ("?", "?")),
@@ -244,7 +250,7 @@ def _classic(memory: Memory, *, show_keys: bool) -> dict[str, Any]:
         legend.append("**: hidden key")
     return {
         "card": "MIFARE Classic",
-        "blocks": _count(memory.units),
+        "blocks": _count(memory.units, doubtful),
         "keys": dict(keys),
         "legend": legend,
         "table": table.text(),
@@ -387,12 +393,18 @@ def _ultralight(memory: Memory, *, show_keys: bool) -> dict[str, Any]:
     }
 
 
+def layout_of(version: bytes) -> Layout | None:
+    """The model that gives that answer to GET_VERSION."""
+    pages = PAGES_BY_STORAGE.get(version[6]) if len(version) == 8 else None
+    return next((layout for layout in LAYOUTS if layout.pages == pages), None)
+
+
 def _layout(memory: Memory) -> Layout:
     read = len(memory.units)
-    by_version = PAGES_BY_STORAGE.get(memory.version[6]) if len(memory.version) == 8 else None
-    for layout in LAYOUTS:
-        if layout.pages == (by_version or read) and read <= layout.pages:
-            return layout
+    by_size = next((layout for layout in LAYOUTS if layout.pages == read), None)
+    layout = layout_of(memory.version) or by_size
+    if layout and read <= layout.pages:
+        return layout
     raise PM5Error(f"Unknown model, with {read} pages", "see it with `hf mfu view -f <file>`")
 
 
@@ -403,10 +415,11 @@ def _hex(data: Bytes, *, hide: bool = False) -> str:
     return " ".join("??" if byte is None else "**" if hide else f"{byte:02X}" for byte in data)
 
 
-def _count(units: list[Bytes]) -> dict[str, int]:
+def _count(units: list[Bytes], doubtful: int = 0) -> dict[str, int]:
     """Trailers count as read when their access bits were, whatever is known of the keys."""
     read = sum(None not in (unit[KEY:-KEY] if len(unit) == BLOCK else unit) for unit in units)
-    return {"total": len(units), "read": read, "missing": len(units) - read}
+    count = {"total": len(units), "read": read - doubtful, "missing": len(units) - read}
+    return count | ({"doubtful": doubtful} if doubtful else {})
 
 
 class Table:

@@ -120,12 +120,14 @@ async def pm5_trace(
     if not re.fullmatch(r"[a-z0-9]{1,10}", protocol):
         raise PM5Error("Invalid protocol")
     summary = await in_thread(_summarize, path, protocol, expected_pwd, expected_pack)
+    secret_pages = traces.secret_pages(traces.read(path)) if protocol == "14a" else set()
     if not detail:
         return {"summary": summary}
     listing = await in_thread(
         run_offline, f'trace load -f "{path}"', f"trace list -1 -t {protocol} -c"
     )
-    return {"summary": summary} | present(listing, show_keys=show_keys)
+    shown = present(listing, show_keys=show_keys, secret_pages=secret_pages)
+    return {"summary": summary} | shown
 
 
 def _summarize(path: Path, protocol: str, pwd: str = "", pack: str = "") -> dict[str, Any]:

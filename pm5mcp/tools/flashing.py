@@ -44,7 +44,8 @@ async def pm5_firmware(
 
 
 def _build(*, update: bool) -> dict[str, Any]:
-    with engine.turn("build"):  # it replaces the client, so nobody can be using it
+    # It replaces the client, so nobody can be using it
+    with engine.turn("build", can_be_stopped=False):
         engine.release()
         answer = firmware.build(update=update)
         answer["commands"] = len(catalog.generate())
@@ -120,9 +121,13 @@ def _check_flash(parts: list[str]) -> None:
     firmware.check_flash(parts, status.read(engine))
 
 
-def _dfu_permission(action: str, file: str = "") -> Question:
+async def _dfu_permission(action: str, file: str = "") -> Question:
     if action != "recover":
         return NOT_ASKED
+    try:
+        await in_thread(_recovery_image, file)
+    except (PM5Error, OSError, subprocess.SubprocessError):
+        return NOT_ASKED  # it cannot be recovered: the tool will say why, no need to ask
     return ask(
         f"rewrite bootrom and OS over DFU with {file or 'the recovery image'}",
         "Keep the button pressed and do not unplug it until it finishes.",
@@ -144,10 +149,17 @@ async def pm5_dfu(
     """
     if action == "find":
         return await in_thread(dfu.find)
-    image = _existing(file or str(firmware.RECOVERY))
+    image = await in_thread(_recovery_image, file)
     require(permission, f"recover over DFU with {image.name}")
     audit.record(action="dfu", image=str(image))
     return await with_progress(ctx, "recovering: do not unplug it", dfu.recover, image)
+
+
+def _recovery_image(file: str) -> Path:
+    """The image to write, once it is known that it can be."""
+    image = _existing(file or str(firmware.RECOVERY))
+    dfu.check(image)
+    return image
 
 
 @tool(SAVES)

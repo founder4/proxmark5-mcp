@@ -1,7 +1,7 @@
 import pytest
 
 from pm5mcp import config
-from pm5mcp.redact import redact
+from pm5mcp.redact import redact, redact_command
 from pm5mcp.session import run_offline
 
 TRAILER = "[=]    0 |   3 | 4D 3A 99 C3 51 DD FF 07 80 69 A0 A1 A2 A3 A4 A5 | M:..Q......i...."
@@ -23,6 +23,13 @@ TRAILER = "[=]    0 |   3 | 4D 3A 99 C3 51 DD FF 07 80 69 A0 A1 A2 A3 A4 A5 | M:
         ("hf mf fchk --1k -k ffffffffffff -k a0a1a2a3a4a5", "ffffffffffff"),
         ("hf mf fchk --1k -k ffffffffffff -k a0a1a2a3a4a5", "a0a1a2a3a4a5"),
         ("pm5 bwm ble pairing --on -k 482913", "482913"),
+        ("lf t55xx write -b 1 -d 00000000 -p 51243648", "51243648"),
+        ("lf t55xx detect -1p 51243648", "51243648"),
+        ("hf mf rdbl --blk 0 -bk A0A1A2A3A4A5", "A0A1A2A3A4A5"),
+        ("hf mf csetblk --blk 3 -d 4D3A99C351DDFF078069A0A1A2A3A4A5", "4D3A99C351DD"),
+        ("hf mf csetblk --blk 3 -d 4D3A99C351DDFF078069A0A1A2A3A4A5", "A0A1A2A3A4A5"),
+        ("[=]   PWD  [43/0x2B]: 51243648 ( cannot be read )", "51243648"),
+        ("[=]   PACK [44/0x2C]: 9A7E     ( cannot be read )", "9A7E"),
         (
             "[=] 16 | 1747 | Brute force completed. Key found:          4D3A99C351DD |",
             "4D3A99C351DD",
@@ -51,6 +58,9 @@ def test_it_hides_keys(line, secret):
         # Block 4 is data, and what is in block 3 of the other are not access bits
         "[=]    1 |   4 | 4D 3A 99 C3 51 DD FF 07 80 69 A0 A1 A2 A3 A4 A5 | M:..Q......i....",
         "[=]    0 |   3 | 4D 3A 99 C3 51 DD 00 00 00 00 A0 A1 A2 A3 A4 A5 | M:..Q...........",
+        "hf mf wrbl --blk 4 -d 00112233445566778899AABBCCDDEEFF",
+        "| 100 | 200 | Rdr |A2  2B  51  24  36  48  AB  CD | ok | WRITEBLOCK(43)",
+        "[+]  07 | 51243648 | Q$6H",
         "[+] Found keys have been dumped to `hf-mf-11223344-key.bin`",
     ],
 )
@@ -103,3 +113,68 @@ def test_it_hides_the_key_pages_of_an_ultralight_c_dump():
 def test_a_partial_dump_keeps_its_pages():
     dump = ntag_dump(3, [(2, "44 48 00 00"), (3, "E1 10 12 00")])
     assert redact(dump) == (dump, 0)
+
+
+@pytest.mark.client
+@pytest.mark.parametrize(
+    ("command", "content", "secrets"),
+    [
+        ("hf mfu pwdgen -u 11223344556677", b"", ["1A5044B6", "003B"]),
+        ("hf mfu keygen -u 11223344556677", b"", ["40 42 44 46", "5F 23 8B EB", "97 BD 25 E9"]),
+        (
+            "hf iclass view -f",
+            bytes(8)
+            + bytes.fromhex("12FFFFFF7F1FFF3C FEFFFFFFFFFFFFFF AEA684A6DAB23278 0102030405060708")
+            + bytes(112),
+            ["AE A6 84 A6", "01 02 03 04"],
+        ),
+        (
+            "lf t55xx view -f",
+            bytes.fromhex("00148050") + bytes(24) + bytes.fromhex("51243648") + bytes(16),
+            ["51243648", "Q$6H"],
+        ),
+    ],
+    ids=["pwdgen", "keygen", "iclass", "t55xx"],
+)
+def test_it_hides_what_the_client_really_prints(tmp_path, command, content, secrets):
+    if content:
+        path = tmp_path / "card.bin"
+        path.write_bytes(content)
+        command += f" {path}"
+    raw = run_offline(command)
+    assert all(secret in raw for secret in secrets)
+    text, hidden = redact(raw)
+    assert not [secret for secret in secrets if secret in text]
+    assert hidden
+
+
+def test_block_7_of_a_t55xx_is_data_unless_it_asks_for_a_password():
+    rows = "[+] blk | hex data | ascii\n[+]  00 | 00148040 | ...@\n[+]  07 | 51243648 | Q$6H"
+    assert redact(rows) == (rows, 0)
+
+
+def test_the_secret_pages_of_a_trace_are_hidden_when_written():
+    row = "| Rdr |A2  2B  51  24  36  48  AB  CD |"
+    assert redact(row, {43}) == ("| Rdr |A2  2B  [hidden]  AB  CD |", 1)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "hf mfu wrbl -b 43 -d 51243648",
+        "hf mfu wrbl -b 43 --data=51243648",
+        "hf mfu wrbl -b43 -d51243648",
+        "hf 14a raw -sc A22B51243648",
+        "hf 14a raw -sc A2 2B 51 24 36 48",
+    ],
+)
+def test_the_log_keeps_no_data_of_delicate_commands(command):
+    logged = redact_command(command, hide_data=True)
+    assert "51243648" not in logged
+    assert "36 48" not in logged
+    assert logged.startswith(command[:8])
+
+
+def test_the_log_keeps_the_data_of_the_rest():
+    command = "hf mfu wrbl -b 6 -d 01020304"
+    assert redact_command(command, hide_data=False) == command

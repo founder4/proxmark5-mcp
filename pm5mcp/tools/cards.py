@@ -92,10 +92,12 @@ async def pm5_dump(
     path = new_capture(name, folder or dump.folder)
     command = f'{dump.command} -f "{path}"' + (f" -k {hex_bytes(key)}" if key else "")
     result = await in_thread(engine.run, command, 180)
-    files = sorted(str(file) for file in path.parent.glob(path.name + "*"))
+    # new_capture made sure that there were none with this name
+    files = sorted(str(file) for file in path.parent.glob(path.name + ".*"))
+    ended_well = not result.code and not result.interrupted
     return {
         "saved": bool(files),
-        "complete": bool(files) and not PARTIAL_DUMP.search(result.text),
+        "complete": bool(files) and ended_well and not PARTIAL_DUMP.search(result.text),
         "files": files,
         "code": result.code,
     } | present(result.text, show_keys=show_keys)
@@ -138,7 +140,9 @@ async def pm5_write_ntag(
     """Writes 4-byte pages to an NTAG/Ultralight ({"6": "01020304"}) and reads each one back.
 
     It first saves what was there, and stops at the first failure. The user confirms lock and
-    configuration pages.
+    configuration pages. key is the current password. To protect a tag, send the password, the PACK
+    and the configuration together: they are written in a safe order, and the first two checked by
+    authenticating, as they cannot be read.
     """
     if not pages or not all(_is_page(page) for page in pages):
         raise PM5Error("Pages go from 0 to 255")
@@ -162,7 +166,8 @@ class Emulation(NamedTuple):
 
 EMULATIONS = {
     "ntag": Emulation("hf mfu eload", "hf mfu sim -t 7"),
-    "mifare_classic_1k": Emulation("hf mf eload --1k", "hf mf sim --1k"),
+    # Without -i it returns at once, and the emulation would end with the session, when idle
+    "mifare_classic_1k": Emulation("hf mf eload --1k", "hf mf sim --1k -i"),
 }
 
 
@@ -184,7 +189,13 @@ async def pm5_emulate(
     if loaded.code:
         raise PM5Error(f"{path.name} could not be loaded: {redact(loaded.text)[0][-400:]}")
     audit.record(action="emulate", kind=kind, file=str(path))
-    await in_thread(engine.launch, emulation.simulate, LONGEST_EMULATION, kind="emulation")
+    await in_thread(
+        engine.launch,
+        emulation.simulate,
+        LONGEST_EMULATION,
+        kind="emulation",
+        then="hw break",  # not every command tells the Proxmark to stop when it is interrupted
+    )
     return {"running": True, "next": "bring it to the reader; then pm5_emulate(action='stop')"}
 
 

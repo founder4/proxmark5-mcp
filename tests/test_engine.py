@@ -2,6 +2,7 @@ import itertools
 import os
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -69,7 +70,50 @@ def test_a_sniff_only_the_button_stops_is_never_interrupted(fake_engine, monkeyp
     assert not fake_engine._interrupt.is_set()
 
 
+def test_what_a_call_is_running_can_be_stopped(fake_engine, monkeypatch):
+    def run(self, command, limit_s, interrupt, on_text):
+        running.set()
+        assert interrupt.wait(5)
+        return "interrupted"
+
+    running, results = threading.Event(), []
+    monkeypatch.setattr(FakeSession, "run", run, raising=False)
+    call = threading.Thread(target=lambda: results.append(fake_engine.run("hf mf autopwn", 900)))
+    call.start()
+    assert running.wait(5)
+    assert fake_engine.foreground == "hf mf autopwn"
+    fake_engine.stop_foreground()
+    assert fake_engine.foreground == ""
+    call.join(5)
+    assert results == ["interrupted"]
+
+
+def test_flashing_cannot_be_stopped(fake_engine):
+    with fake_engine.exclusive("flashing"):
+        with pytest.raises(BusyError, match="halfway"):
+            fake_engine.stop_foreground()
+        assert not fake_engine._interrupt.is_set()
+    fake_engine.stop_foreground()  # once it has ended, there is nothing to complain about
+
+
 # --- Ports ---
+
+
+def test_ports_on_macos(monkeypatch):
+    """Not every device says who made it: that one must not inherit the name of the previous."""
+    listing = """
++-o proxmark5@02110000  <class IOUSBHostDevice, id 0x1, registered>
+  |   "USB Vendor Name" = "proxmark.org"
+  +-o IOUSBHostInterface@1  <class IOUSBHostInterface, id 0x2, registered>
+      +-o IOSerialBSDClient  <class IOSerialBSDClient, id 0x3, registered>
+            "IODialinDevice" = "/dev/tty.usbmodem1"
++-o USB Serial@02120000  <class IOUSBHostDevice, id 0x4, registered>
+  |   "USB Product Name" = "USB Serial"
+  +-o IOSerialBSDClient  <class IOSerialBSDClient, id 0x5, registered>
+        "IODialinDevice" = "/dev/tty.usbserial-2"
+"""
+    monkeypatch.setattr(ports, "_output", lambda *_: listing)
+    assert ports._macos_ports() == ["/dev/tty.usbmodem1"]
 
 
 def test_programs_using_a_port_are_named_by_their_script(tmp_path):
@@ -118,6 +162,12 @@ def test_captures_are_never_overwritten(tmp_path, monkeypatch):
     first = inputs.new_capture("card", "x")
     first.with_suffix(".json").touch()
     assert inputs.new_capture("card", "x") != first
+
+
+def test_the_name_of_a_capture_has_no_extension(tmp_path, monkeypatch):
+    """The client would change it for its own, and the file would not be where we look for it."""
+    monkeypatch.setattr(config, "CAPTURES", tmp_path)
+    assert inputs.new_capture("card.v2", "x").name == "card_v2"
 
 
 def test_programs_are_found_with_a_minimal_path():

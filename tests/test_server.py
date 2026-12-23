@@ -36,11 +36,17 @@ class User:
 
 
 def server(home, **env):
-    # A port that does not exist: anything trying to use the Proxmark would fail
+    apart = {
+        # A port that does not exist: anything trying to use the Proxmark would fail
+        "PM5MCP_PORT": "/dev/does-not-exist",
+        "HOME": str(home),
+        # So that the tests leave nothing in the real captures and logs
+        "PM5MCP_ROOT": str(home / "workspace"),
+        "PM5MCP_REPO": str(config.REPO),
+        "PM5MCP_CLIENT": str(config.CLIENT),
+    }
     return StdioServerParameters(
-        command=sys.executable,
-        args=["-m", "pm5mcp.server"],
-        env={**os.environ, "PM5MCP_PORT": "/dev/does-not-exist", "HOME": str(home), **env},
+        command=sys.executable, args=["-m", "pm5mcp.server"], env={**os.environ, **apart, **env}
     )
 
 
@@ -160,25 +166,30 @@ class FakeEngine:
 
     task = None
 
-    def __init__(self, *versions, output=""):
+    def __init__(self, *versions, output="", code=0, saves=True):
         self.versions = list(versions)
         self.output = output
+        self.code = code
+        self.saves = saves
         self.written = {}
 
     def run(self, command, *_, **__):
-        return Result(command, self._answer(command), code=0, seconds=0.1)
+        return Result(command, self._answer(command), code=self.code, seconds=0.1)
 
     def _answer(self, command):
+        if command.startswith("hf 14a raw -sc 1B"):
+            return "[+] 00 00 [ AA BB ]" if command[17:] == self.written.get(43) else "[+] 00"
         if command == "hf 14a raw -sc 60":
             version = self.versions.pop(0) if len(self.versions) > 1 else self.versions[0]
             return f"[+] {version} [ AA BB ]" if version else "[!] nothing"
         if read := re.match(r"hf mfu rdbl -b (\d+)", command):
             page = int(read[1])
-            stored = bytes.fromhex(self.written.get(page, "00000000")).hex(" ").upper()
+            shown = "00000000" if page == 43 else self.written.get(page, "00000000")
+            stored = bytes.fromhex(shown).hex(" ").upper()
             return f"[=] {page:02d}/0x{page:02X} | {stored} | ...."
         if write := re.match(r"hf mfu wrbl -b (\d+) -d (\w+)", command):
             self.written[int(write[1])] = write[2]
-        if dump := re.search(r' dump .*-f "(.+?)"', command):
+        if self.saves and (dump := re.search(r' dump .*-f "(.+?)"', command)):
             Path(dump[1] + ".bin").touch()
         return self.output
 
@@ -226,6 +237,83 @@ async def test_a_partial_dump_is_not_called_complete(monkeypatch, output, comple
         dump = data(await client.call_tool("pm5_dump", {"kind": "ntag", "name": "card"}))
     assert dump["saved"]
     assert dump["complete"] == complete
+
+
+@pytest.mark.usefixtures("private_folders")
+async def test_a_failed_dump_does_not_claim_the_files_of_another(monkeypatch, tmp_path):
+    (tmp_path / "nfc_hf").mkdir()
+    (tmp_path / "nfc_hf" / "card2.bin").touch()
+    monkeypatch.setattr(cards, "engine", FakeEngine(output="[!] no tag", code=-1, saves=False))
+    async with Client(app.mcp) as client:
+        dump = data(await client.call_tool("pm5_dump", {"kind": "ntag", "name": "card"}))
+    assert (dump["saved"], dump["complete"], dump["files"]) == (False, False, [])
+
+
+class Busy:
+    """An engine with a command of another call running, which has a key in it."""
+
+    task = None
+
+    def __init__(self):
+        self.foreground = "hf mf autopwn -k 4D3A99C351DD"
+
+    def run(self, *_, **__):
+        raise PM5Error(f"The Proxmark is busy with `{self.foreground}`")
+
+    def stop_foreground(self):
+        self.foreground = ""
+
+
+async def test_a_call_that_has_not_returned_can_be_seen_and_stopped(monkeypatch):
+    busy = Busy()
+    monkeypatch.setattr(commands, "engine", busy)
+    async with Client(app.mcp) as client:
+        seen = data(await client.call_tool("pm5_task", {}))
+        stopped = data(await client.call_tool("pm5_task", {"action": "stop"}))
+    assert (seen["kind"], seen["done"]) == ("foreground", False)
+    assert "4D3A99C351DD" not in json.dumps([seen, stopped])
+    assert stopped["done"]
+    assert not busy.foreground
+
+
+async def test_errors_do_not_show_keys(monkeypatch):
+    monkeypatch.setattr(commands, "engine", Busy())
+    async with Client(app.mcp, elicitation_callback=User(NO)) as client:
+        result = await client.call_tool("pm5_run", {"command": "hf 14a info"})
+    assert result.is_error
+    assert "busy with `hf mf autopwn -k [hidden]`" in text(result)
+
+
+@pytest.mark.parametrize(
+    ("kind", "simulate"), [("ntag", "hf mfu sim -t 7"), ("mifare_classic_1k", "hf mf sim --1k -i")]
+)
+async def test_emulations_wait_and_tell_the_proxmark_to_stop(monkeypatch, tmp_path, kind, simulate):
+    launched = []
+    fake = FakeEngine()
+    fake.launch = lambda command, limit_s, **options: launched.append((command, options["then"]))
+    monkeypatch.setattr(cards, "engine", fake)
+    monkeypatch.setattr(audit, "record", lambda **_: None)
+    path = tmp_path / "card.bin"
+    path.touch()
+    start = {"action": "start", "file": str(path), "kind": kind}
+    async with Client(app.mcp) as client:
+        assert data(await client.call_tool("pm5_emulate", start))["running"]
+    assert launched == [(simulate, "hw break")]
+
+
+@pytest.mark.parametrize("in_dfu", [True, False])
+async def test_recovery_only_asks_when_it_is_possible(monkeypatch, tmp_path, in_dfu):
+    monkeypatch.setattr(flashing.dfu, "find", lambda: {"in_dfu": in_dfu})
+    monkeypatch.setattr(flashing.dfu, "recover", None)  # it must not get there
+    monkeypatch.setattr(audit, "record", lambda **_: None)
+    image = tmp_path / "x.bin"
+    image.write_bytes(bytes.fromhex("0000002000000008") + bytes(0x5000))
+    user = User(NO)
+    async with Client(app.mcp, elicitation_callback=user) as client:
+        result = await client.call_tool("pm5_dfu", {"action": "recover", "file": str(image)})
+    assert result.is_error
+    assert bool(user.questions) == in_dfu
+    assert ("has not confirmed" if in_dfu else "not in DFU mode") in text(result)
 
 
 async def test_a_silent_command_is_explained(monkeypatch):

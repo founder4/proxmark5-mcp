@@ -36,6 +36,12 @@ IMAGES = (BOOTROM, OS, RECOVERY, FPGA, MODULE)
 
 ESP_DESCRIPTOR = b"\x32\x54\xcd\xab"  # marks the application descriptor of an ESP32 image
 
+# How to update each peripheral, and what the client says when it ends well
+UPGRADES = {
+    "fpga": (f"pm5 fpga upgrade -f {FPGA.name}", "firmware upgrade successful"),
+    "module": (f'pm5 bwm upgrade -f "{MODULE}"', "firmware upload finalized"),
+}
+
 
 def looks_like_firmware(data: bytes) -> bool:
     """The vector table starts with a stack in RAM and a reset address in flash."""
@@ -80,8 +86,8 @@ def back_up(engine: Engine) -> dict[str, Any]:
         raise PM5Error(f"The backup does not look like firmware; it was left in {folder}")
     second.unlink()
     flash = first.rename(folder / "internal_flash.bin")
-    engine.run(f'mem dump -f "{folder / "external_flash"}"', 120)
-    return {
+    external = engine.run(f'mem dump -f "{folder / "external_flash"}"', 120)
+    answer: dict[str, Any] = {
         "folder": str(folder),
         "file": str(flash),
         "sha256": _write_checksums(folder, folder.glob("*.bin")),
@@ -90,6 +96,9 @@ def back_up(engine: Engine) -> dict[str, Any]:
         "both_reads_identical": True,
         "not_included": "FPGA, module firmware and factory data (EEPROM)",
     }
+    if external.code or external.interrupted or not (folder / "external_flash.bin").is_file():
+        answer["warning"] = f"The external memory was not saved: {external.text[-300:]}"
+    return answer
 
 
 def _dump_flash(port: str, output: Path) -> Path:
@@ -97,7 +106,8 @@ def _dump_flash(port: str, output: Path) -> Path:
         [
             *("--incognito", "-p", port, "--dumpmem", str(output)),
             *("--dumpaddr", "0", "--dumplen", str(FLASH_SIZE)),
-        ]
+        ],
+        config.LOGS / f"backup_{output.parent.name}_{output.name}.txt",
     )
     return output.with_suffix(".bin")
 
@@ -133,7 +143,7 @@ def build(*, update: bool = False) -> dict[str, Any]:
     if update:
         _in_repo("git", "pull", "--ff-only")
     commit = _in_repo("git", "rev-parse", "--short", "HEAD")
-    _in_repo("make", f"-j{os.cpu_count() or 4}")
+    _make(commit)
     missing = [image.name for image in IMAGES if not image.exists()]
     if missing:
         raise PM5Error(f"Built, but some images are missing: {', '.join(missing)}")
@@ -150,6 +160,21 @@ def build(*, update: bool = False) -> dict[str, Any]:
         "version": built_version(OS),
         "battery_module_support": _supports_module(),
     }
+
+
+def _make(commit: str) -> None:
+    """From scratch if what is built is another version: its leftovers could end up in this one."""
+    from_scratch = commit not in (built_version(OS) or "")
+    if from_scratch:
+        _in_repo("make", "clean")
+    try:
+        _in_repo("make", f"-j{os.cpu_count() or 4}")
+    except PM5Error as error:
+        if not from_scratch:
+            raise
+        raise PM5Error(
+            str(error), "the previous client was removed: nothing works until a build succeeds"
+        ) from None
 
 
 def _require_source() -> None:
@@ -235,16 +260,15 @@ def _check_module(status: dict[str, Any]) -> None:
 
 def flash(engine: Engine, parts: list[str]) -> dict[str, Any]:
     """Writes the parts. Call `check_flash` first."""
-    log = config.LOGS / f"flash_{'_'.join(parts)}_{_timestamp()}.txt"
-    log.parent.mkdir(parents=True, exist_ok=True)
+    logs = []
     if "bootrom" in parts or "os" in parts:
-        _flash_images(engine, parts, log)
+        logs.append(_flash_images(engine, parts))
     if "os" not in parts:  # with the OS, the client also updates the FPGA and the module
-        _upgrade_peripherals(engine, parts, log)
-    return {"parts": parts, "log": str(log)}
+        logs += [_upgrade(engine, part) for part in UPGRADES if part in parts]
+    return {"parts": parts, "logs": [str(log) for log in logs]}
 
 
-def _flash_images(engine: Engine, parts: list[str], log: Path) -> None:
+def _flash_images(engine: Engine, parts: list[str]) -> Path:
     args = ["--flash"]
     if "bootrom" in parts:
         args += ["--unlock-bootloader", "--image", str(BOOTROM)]
@@ -254,52 +278,57 @@ def _flash_images(engine: Engine, parts: list[str], log: Path) -> None:
         args.append("--no-fpga")
     if not {"os", "module"} <= set(parts):
         args.append("--no-bwm")
+    log = config.LOGS / f"flash_{'_'.join(parts)}_{_timestamp()}.txt"
     with engine.exclusive("flashing") as port:
         output = _run_client(["--port", port, *args], log)
     if "All done" not in output:
         raise PM5Error(f"Flashing did not end well. Log: {log}. Last lines: {output[-600:]}")
+    return log
 
 
-def _upgrade_peripherals(engine: Engine, parts: list[str], log: Path) -> None:
-    commands = {
-        "fpga": f"pm5 fpga upgrade -f {FPGA.name}",
-        "module": f'pm5 bwm upgrade -f "{MODULE}"',
-    }
-    for part, command in commands.items():
-        if part not in parts:
-            continue
-        result = engine.run(command, 900)
-        with log.open("a") as file:
-            file.write(f"\n# {command}\n{result.text}\n")
-        if result.code or result.interrupted:
-            raise PM5Error(
-                f"`{command}` ended with code {result.code}. Log: {log}. "
-                f"Last lines: {result.text[-600:]}"
-            )
+def _upgrade(engine: Engine, part: str) -> Path:
+    """In a client of its own: the one of the session has a time limit, and dies with the server."""
+    command, success = UPGRADES[part]
+    log = config.LOGS / f"flash_{part}_{_timestamp()}.txt"
+    with engine.exclusive(f"flashing the {part}") as port:
+        output = _run_client(["--incognito", "-p", port, "-c", command], log)
+    if success not in output:
+        raise PM5Error(f"`{command}` did not end well. Log: {log}. Last lines: {output[-600:]}")
+    return log
 
 
 # --- Helpers ---
 
 
-def _run_client(args: list[str], log: Path | None = None) -> str:
-    """Dump and flash modes. No time limit: cutting them halfway is the dangerous thing."""
-    result = subprocess.run(
-        [config.client(), *args],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        errors="replace",
-        start_new_session=True,
-        umask=0o077,
-        check=False,
-    )
-    output = clean(result.stdout)
-    if log:
-        log.write_text(output)
-    if result.returncode:
-        raise PM5Error(f"The client ended with error {result.returncode}: {output[-900:]}")
+def _run_client(args: list[str], log: Path) -> str:
+    """Dump and flash modes, and commands that must not be cut halfway."""
+    code, output = run_to_the_end([config.client(), *args], log)
+    if code:
+        raise PM5Error(f"The client ended with error {code}. Log: {log}. {output[-900:]}")
     return output
+
+
+def run_to_the_end(command: list[str], log: Path) -> tuple[int, str]:
+    """Runs what is dangerous to cut halfway: without a time limit, and even if the server dies.
+
+    That is why it writes straight to `log`. Through a pipe, the death of the server would kill it
+    as soon as it printed another line (SIGPIPE). Returns its exit code and its output.
+    """
+    log.parent.mkdir(parents=True, exist_ok=True)
+    descriptor = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(descriptor, "wb") as output:
+        result = subprocess.run(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=output,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            umask=0o077,
+            check=False,
+        )
+    text = clean(log.read_text(errors="replace"))
+    log.write_text(text)
+    return result.returncode, text
 
 
 def _write_checksums(folder: Path, files: Iterable[Path]) -> dict[str, str]:

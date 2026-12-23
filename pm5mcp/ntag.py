@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from . import audit
+from .cardmap import Layout, layout_of
 from .errors import PM5Error
 
 if TYPE_CHECKING:
@@ -19,6 +20,12 @@ PWD_AUTH = 0x1B
 WRITE = 0xA2
 GET_VERSION_COMMAND = "hf 14a raw -sc 60"
 NXP = 0x04
+LOCKS = 2  # the page with the static lock bits
+SECRET_NOTES = {
+    True: "checked by authenticating, as it cannot be read",
+    False: "the tag did not take it, or does not answer to it",
+    None: "written, but not checked: that takes the password, given as key",
+}
 
 # Pages without user data on at least one model: UID and locks, configuration, passwords and keys
 SYSTEM_PAGES = frozenset(
@@ -48,11 +55,20 @@ def system_pages(version: bytes | None) -> frozenset[int]:
 def delicate_pages(engine: Engine, pages: Iterable[int]) -> list[int]:
     """Which of these pages hold no user data on the tag that is on the antenna right now."""
     wanted = set(pages)
-    if not wanted & SYSTEM_PAGES and max(wanted, default=0) < 0x82:
-        return []  # user data on every model: no need to look at the tag
+    if _only_user_data(wanted):
+        return []  # no need to look at the tag
+    return sorted(wanted & system_pages(_read_version(engine)))
+
+
+def _only_user_data(pages: set[int]) -> bool:
+    """Whether it is so on every model."""
+    return not pages & SYSTEM_PAGES and max(pages, default=0) < 0x82
+
+
+def _read_version(engine: Engine) -> bytes | None:
     reply = engine.run(GET_VERSION_COMMAND, 10).text
     version = re.search(r"^\[\+\] ((?:[0-9A-F]{2} ){8})", reply, re.M)
-    return sorted(wanted & system_pages(bytes.fromhex(version.group(1)) if version else None))
+    return bytes.fromhex(version.group(1)) if version else None
 
 
 def read_page(engine: Engine, page: int, key: str = "") -> str | None:
@@ -73,28 +89,80 @@ def read_pages(engine: Engine, pages: Iterable[int], key: str = "") -> dict[int,
     return {page: data for page, data in contents.items() if data is not None}
 
 
+def read_pack(engine: Engine, password: str) -> str | None:
+    """What the tag answers to the password, or None if it does not accept it."""
+    reply = engine.run(f"hf 14a raw -sc {PWD_AUTH:02X}{password}", 10).text
+    pack = re.search(r"^\[\+\] ([0-9A-F]{2}) ([0-9A-F]{2}) \[", reply, re.M)
+    return pack.group(1) + pack.group(2) if pack else None
+
+
+def writing_order(pages: Iterable[int], layout: Layout | None) -> list[int]:
+    """The password before what turns it on, or the tag would be left asking for the old one.
+
+    Locks go last, as they would keep the rest from being written.
+    """
+    last = [LOCKS]
+    if layout and layout.config:
+        first = layout.config
+        last = [first + 2, first + 3, first, first + 1, first - 1, LOCKS]
+    wanted = set(pages)
+    return sorted(wanted - set(last)) + [page for page in last if page in wanted]
+
+
 def write_pages(
     engine: Engine, new_data: dict[int, str], backup: Path, key: str = ""
 ) -> dict[str, Any]:
-    """Saves the current pages in `backup`, writes and reads back. Stops at the first failure."""
+    """Saves the current pages in `backup`, writes and checks each one. Stops at the first failure.
+
+    The tag never shows its password and PACK: it always reads them as zeros. They are checked by
+    authenticating with them.
+    """
+    version = None if _only_user_data(set(new_data)) else _read_version(engine)
+    layout = layout_of(version or b"")
+    password_page = layout.config + 2 if layout and layout.config else None
+    secrets = {password_page, password_page + 1} if password_page else set()
+    order = writing_order(new_data, layout)
+
     before = read_pages(engine, sorted(new_data), key)
-    backup.write_text(json.dumps(before, indent=1))
+    known = {p: None if p in secrets and not int(data, 16) else data for p, data in before.items()}
+    backup.write_text(json.dumps(known, indent=1))
     backup.chmod(0o600)
     audit.record(action="write_ntag", pages=sorted(new_data), backup=str(backup))
 
     results: list[dict[str, Any]] = []
-    for page, data in sorted(new_data.items()):
-        engine.run(_with_key(f"hf mfu wrbl -b {page} -d {data}", key), 15)
-        now = read_page(engine, page, key)
-        results.append({"page": page, "before": before[page], "now": now, "verified": now == data})
-        if now != data:
+    for page in order:
+        data = new_data[page]
+        written = engine.run(_with_key(f"hf mfu wrbl -b {page} -d {data}", key), 15)
+        if page in secrets:
+            pack = data[:4]
+            if page == password_page:
+                key, pack = data, ""  # the tag asks for the new one from now on
+            # If it was not written, no trying: the tag may count the wrong passwords
+            verified = False if written.code else _check_secret(engine, key, pack)
+            results.append({"page": page, "verified": verified, "note": SECRET_NOTES[verified]})
+        else:
+            now = read_page(engine, page, key)
+            result = {"page": page, "before": before[page], "now": now, "verified": now == data}
+            results.append(result)
+        if results[-1]["verified"] is False:
             break
     return {
-        "ok": len(results) == len(new_data) and all(r["verified"] for r in results),
+        "ok": len(results) == len(order) and all(r["verified"] is not False for r in results),
         "pages": results,
-        "not_written": sorted(new_data)[len(results) :],
+        "not_written": order[len(results) :],
         "backup": str(backup),
     }
+
+
+def _check_secret(engine: Engine, key: str, pack: str) -> bool | None:
+    """Whether the tag accepts the password and answers that PACK, if one is given.
+
+    None without a password: there is no way to know.
+    """
+    if not key:
+        return None
+    answer = read_pack(engine, key)
+    return answer is not None and (not pack or answer == pack)
 
 
 def _with_key(command: str, key: str) -> str:

@@ -14,7 +14,7 @@ anything that cannot be undone.
 | `pm5_status` | Versions, battery, module, FPGA, warnings and antennas |
 | `pm5_commands` | Search the client's 1,000+ commands, with their help and risk |
 | `pm5_run` | Run any of them, with a time limit or in the background |
-| `pm5_task` | Check or stop whatever is in the background |
+| `pm5_task` | Check or stop what is running, in the background or in a call that has not returned |
 | `pm5_identify` · `pm5_dump` | Identify a card and save its content in `captures/` |
 | `pm5_map` | Draw the whole memory of a saved card: what was read, what is missing, keys and permissions |
 | `pm5_sniff` · `pm5_trace` | Listen to reader ↔ card, save the trace and analyse it |
@@ -65,11 +65,14 @@ It is a safety net against mistakes, not a guarantee: the risk levels come from 
 | `firmware.py`, `dfu.py`, `elf.py`, `re_bridge.py` | Backup, build, flash, recovery and preparation for Ghidra |
 
 - The session is released when idle, and a lock in `~/.cache/pm5mcp/` keeps two servers apart. If the server dies, the
-  client closes by itself.
+  client closes by itself, unless it is flashing.
 - The command list comes from the client itself and is rebuilt if the client changes. It does not use
   `doc/commands.json`, which misses the first command of each group.
 - Commands need their exact name, because the client accepts abbreviations. Arguments are parsed as the client does
   (`--loa` works as `--load`), and in commands with rules, what is not understood asks for confirmation.
+- Dumping and flashing write their output to `logs/` and go on to the end even if the server dies. They cannot be stopped.
+- `pm5_write_ntag` writes the password and the PACK before what turns them on, and the locks last. As the tag never
+  shows those two, it checks them by authenticating.
 - Writing a block is checked against the blocks that only hold user data on that card. Any other block asks.
 - Local commands and trace analysis work without the Proxmark connected.
 - Sniffs are saved as soon as they end, in `captures/unsorted/`; when collected they move to their folder.
@@ -86,13 +89,14 @@ It is a safety net against mistakes, not a guarantee: the risk levels come from 
 - Give the button **one short press**. Holding it starts the standalone mode, and a double press switches it off.
 - `pm5_dump` says whether the dump is `complete`: with some blocks protected, the client saves what it could read.
 - If another program has the port open, it waits up to 12 s and then says which one it is.
-- After updating the repository, `pm5_firmware(action="build")` rebuilds the catalogue and lists new commands that are
-  not classified yet.
+- After updating the repository, `pm5_firmware(action="build")` builds from scratch, rebuilds the catalogue and lists new
+  commands that are not classified yet. If that build fails, there is no client until one succeeds.
 - `captures/`, `firmware/` and `logs/` can hold keys and data unique to your device: do not publish them.
 
 ## Status
 Tested with a Proxmark5 with battery module on macOS. On Linux the tests that need no device pass; it has not been tried
-with one. With real cards, only reading an NTAG213 and a MIFARE Classic EV1 has been tried. Not tested yet: flashing bootrom and OS through these tools, DFU recovery and Bluetooth.
+with one. With real cards, only reading an NTAG213 and a MIFARE Classic EV1 has been tried. Not tested yet: flashing any part through these tools, DFU recovery, protecting a real tag with a password, and
+Bluetooth.
 
 ## Development
 ```bash

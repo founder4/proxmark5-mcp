@@ -14,11 +14,14 @@ from .risk_rules import (
     BLOCK_WRITES,
     BLOCKED,
     BY_NAME,
+    EMV_GET_DATA,
     LEVEL_BY_VERB,
     LOCAL_GROUPS,
     OVERRIDES,
+    PROPRIETARY_CLASSES,
     READ_14A,
     READ_INSTRUCTIONS,
+    READ_TOPAZ,
     WARNINGS,
     Level,
     UserBlocks,
@@ -132,8 +135,12 @@ def _apdu(options: Options) -> Risk:
     # With -m the header goes there, and -d only carries the data
     text = options.value("make") if options.has("make") else options.value("data")
     apdu = re.sub(r"\s", "", text or "")
-    is_apdu = re.fullmatch(r"[0-9A-Fa-f]{8,}", apdu)
-    if is_apdu and int(apdu[2:4], 16) in READ_INSTRUCTIONS:
+    if not re.fullmatch(r"[0-9A-Fa-f]{8,}", apdu):
+        return UNKNOWN_RAW
+    card_class, instruction = bytes.fromhex(apdu[:4])
+    # Other classes give the codes another meaning: 90 CA creates an application in a DESFire
+    is_iso = card_class < PROPRIETARY_CLASSES and instruction in READ_INSTRUCTIONS
+    if is_iso or (card_class, instruction) == EMV_GET_DATA:
         return Risk(Level.READ)
     return UNKNOWN_RAW
 
@@ -145,6 +152,8 @@ def _raw_14a(options: Options) -> Risk:
     if not re.fullmatch(r"(?:[0-9A-Fa-f]{2})+", text):
         return UNKNOWN_RAW
     code, *rest = bytes.fromhex(text)
+    if options.has("topaz"):  # with codes of its own: there, 1B writes
+        return Risk(Level.READ) if code in READ_TOPAZ else UNKNOWN_RAW
     if code in READ_14A:
         return Risk(Level.READ, ATTEMPT_LIMIT if code == PWD_AUTH else "")
     if code == WRITE and len(rest) >= 5 and rest[0] not in SYSTEM_PAGES:

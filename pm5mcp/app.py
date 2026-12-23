@@ -16,6 +16,7 @@ from mcp.types import ToolAnnotations
 
 from .engine import Engine
 from .errors import PM5Error
+from .redact import redact
 
 P = ParamSpec("P")
 T = TypeVar("T")
@@ -44,7 +45,10 @@ engine = Engine()
 
 
 def tool(annotations: ToolAnnotations) -> Callable[[Tool[P]], Tool[P]]:
-    """Registers the tool and turns our own errors into readable answers."""
+    """Registers the tool and turns our own errors into readable answers.
+
+    They quote commands and output, so they are searched for keys too.
+    """
 
     def register(function: Tool[P]) -> Tool[P]:
         @functools.wraps(function)
@@ -52,9 +56,9 @@ def tool(annotations: ToolAnnotations) -> Callable[[Tool[P]], Tool[P]]:
             try:
                 return await function(*args, **kwargs)
             except PM5Error as error:
-                raise ToolError(str(error)) from None
+                raise ToolError(redact(str(error))[0]) from None
             except (OSError, subprocess.SubprocessError) as error:
-                raise ToolError(f"{type(error).__name__}: {error}") from None
+                raise ToolError(redact(f"{type(error).__name__}: {error}")[0]) from None
 
         mcp.tool(annotations=annotations)(wrapped)
         return wrapped

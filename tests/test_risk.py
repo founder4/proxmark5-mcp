@@ -26,6 +26,8 @@ LEVELS = {
         "hf 14a raw -sc 3004",
         "hf 14a apdu -s -d 00A4040007A0000002471001",
         "hf 14a apdu -sm 00A40400 -d A000",
+        "hf 14a apdu -s -d 80CA9F1700",
+        "hf 14a raw --topaz -c 0108",
     ],
     "emulate": ["hf mfu sim -t 7"],
     "write": [
@@ -51,6 +53,10 @@ LEVELS = {
         "hf mf restore",
         "hf mf gdmsetcfg --cl2 on",  # it can seal the card: upstream PR #4172
         "hf mf wipe",
+        "mem spiffs format",
+        "lf t55xx restore -f x",
+        "lf em 4x05 restore -f x",
+        "hf mfdes clearrecfile --aid 123456 --fid 01",
         "hf ntag424 setconfig",
         "hf mfu restore -f x -se",
         # blocks with locks, keys, counters or configuration
@@ -80,6 +86,12 @@ LEVELS = {
         "hf 14a raw -sc A 2 0 2 1 1 2 2",
         "hf 14a raw -sc -t 3030 A20211223344",
         "hf 14a apdu -d 80E40000",
+        # with these classes, or in a Topaz, the same codes do something else
+        "hf 14a apdu -s -d 90CA0000050102030F2100",
+        "hf 14a apdu -s -d 90CB000008010003EEEE20000000",
+        "hf 14a apdu -sm 90CA0000 -d 0102030F21",
+        "hf 14a raw --topaz -c 1B0E0102030405060708",
+        "hf 14a raw --topa -c 1B0E0102030405060708",
         "hf 14a apdu -m 80E40000 -d 00A4040000",
         # the client accepts abbreviated and grouped options
         "pm5 factory --loa x",
@@ -135,6 +147,10 @@ def test_passwords_warn_about_the_attempt_limit(line):
 def test_commands_that_ignore_usb_warn_about_the_button(name):
     """The firmware only looks at the button in these loops: upstream issue #851."""
     assert "button" in evaluate(name).reason
+
+
+def test_an_emulation_that_does_not_wait_is_explained():
+    assert "without -i" in evaluate("hf mf sim --1k").reason
 
 
 # --- The tables themselves ---

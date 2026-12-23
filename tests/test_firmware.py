@@ -2,7 +2,10 @@ import contextlib
 import random
 import re
 import shutil
+import signal
 import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -52,8 +55,9 @@ GOOD = {
 
 
 class RecordingEngine:
-    def __init__(self):
+    def __init__(self, code=0):
         self.commands = []
+        self.code = code
 
     @contextlib.contextmanager
     def exclusive(self, what):
@@ -61,7 +65,7 @@ class RecordingEngine:
 
     def run(self, command, limit_s):
         self.commands.append(command)
-        return Result(command, "", code=0, seconds=0.1)
+        return Result(command, "", code=self.code, seconds=0.1)
 
 
 @pytest.fixture
@@ -125,20 +129,98 @@ def test_a_build_without_module_support_is_not_flashed():
     ],
 )
 def test_only_the_chosen_parts_are_flashed(tmp_path, monkeypatch, parts, client_args, commands):
-    client_calls, engine = [], RecordingEngine()
+    client_calls, upgrades = [], []
 
     def run_client(args, log):
+        if "-c" in args:
+            upgrades.append(args[-1])
+            return "FPGA firmware upgrade successful, BWM firmware upload finalized."
         client_calls.append(args)
         return "All done"
 
     monkeypatch.setattr(config, "LOGS", tmp_path)
     monkeypatch.setattr(firmware, "_run_client", run_client)
-    firmware.flash(engine, parts)
+    flashed = firmware.flash(RecordingEngine(), parts)
 
     names = {"BOOTROM": str(firmware.BOOTROM), "OS": str(firmware.OS)}
     expected = [names.get(arg, arg) for arg in client_args or []]
     assert client_calls == ([["--port", "/dev/test", "--flash", *expected]] if client_args else [])
-    assert [command.split(" -f ")[0] for command in engine.commands] == commands
+    assert [command.split(" -f ")[0] for command in upgrades] == commands
+    assert len(flashed["logs"]) == bool(client_args) + len(commands)
+
+
+@pytest.mark.parametrize("part", ["fpga", "module"])
+def test_an_upgrade_without_confirmation_is_a_failure(tmp_path, monkeypatch, part):
+    monkeypatch.setattr(config, "LOGS", tmp_path)
+    monkeypatch.setattr(firmware, "_run_client", lambda args, log: "The update result is unknown.")
+    with pytest.raises(PM5Error, match="did not end well"):
+        firmware.flash(RecordingEngine(), [part])
+
+
+FLASHING = {
+    "client": "config.CLIENT = fake; firmware._run_client(['--flash'], folder / 'log.txt')",
+    "dfu": "config.tool = lambda *_: str(fake); dfu.check = lambda _: None; dfu.recover(fake)",
+}
+
+
+@pytest.mark.parametrize("how", FLASHING)
+def test_flashing_goes_on_if_the_server_dies(tmp_path, how):
+    """Through a pipe, the client would die the next time it printed something."""
+    fake, written = tmp_path / "fake", tmp_path / "written"
+    fake.write_text(
+        "#!/bin/sh\nfor i in 1 2 3 4 5 6; do\n"
+        f"echo block $i; echo $i >> '{written}'; sleep 0.1\ndone\n"
+    )
+    fake.chmod(0o700)
+    server = f"""
+from pathlib import Path
+from pm5mcp import config, dfu, firmware
+folder = config.LOGS = Path({str(tmp_path)!r})
+fake = folder / "fake"
+{FLASHING[how]}
+"""
+    with subprocess.Popen([sys.executable, "-c", server]) as process:
+        wait_for(written.exists)
+        process.send_signal(signal.SIGKILL)
+    assert written.read_text().split()[-1] != "6"  # it was halfway
+    wait_for(lambda: written.read_text().split()[-1] == "6")
+
+
+def wait_for(condition):
+    deadline = time.monotonic() + 10
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
+@pytest.mark.parametrize("saved", [True, False])
+def test_a_backup_says_if_the_external_memory_is_missing(tmp_path, monkeypatch, saved):
+    flash = bytearray(firmware.FLASH_SIZE)
+    flash[3], flash[7] = 0x20, 0x08
+
+    def dump_flash(port, output):
+        path = output.with_suffix(".bin")
+        path.write_bytes(flash)
+        if saved:
+            (output.parent / "external_flash.bin").write_bytes(b"x")
+        return path
+
+    monkeypatch.setattr(config, "FIRMWARE", tmp_path)
+    monkeypatch.setattr(firmware, "_dump_flash", dump_flash)
+    answer = firmware.back_up(RecordingEngine(code=0 if saved else -1))
+    assert ("warning" in answer) != saved
+    assert Path(answer["file"]).is_file()
+
+
+@pytest.mark.parametrize(
+    ("built", "steps"), [("v4-gabc1234", ["make -j"]), ("v4-gffff", ["make clean", "make -j"])]
+)
+def test_another_version_is_built_from_scratch(monkeypatch, built, steps):
+    done = []
+    monkeypatch.setattr(firmware, "built_version", lambda image: built)
+    monkeypatch.setattr(firmware, "_in_repo", lambda *command: done.append(" ".join(command)))
+    firmware._make("abc1234")
+    assert [re.sub(r"\d+$", "", step) for step in done] == steps
 
 
 @pytest.mark.images

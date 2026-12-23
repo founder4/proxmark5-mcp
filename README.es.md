@@ -14,7 +14,7 @@ confirmas lo que no se puede deshacer. Las herramientas y sus respuestas están 
 | `pm5_status` | Versiones, batería, módulo, FPGA, avisos y antenas |
 | `pm5_commands` | Buscar entre los más de mil comandos del cliente, con ayuda y riesgo |
 | `pm5_run` | Ejecutar cualquiera de ellos, con límite de tiempo o en segundo plano |
-| `pm5_task` | Ver o parar lo que haya en segundo plano |
+| `pm5_task` | Ver o parar lo que esté en marcha, en segundo plano o en una llamada que aún no ha vuelto |
 | `pm5_identify` · `pm5_dump` | Identificar una tarjeta y guardar su contenido en `captures/` |
 | `pm5_map` | Dibujar la memoria completa de una tarjeta guardada: qué se ha leído, qué falta, claves y permisos |
 | `pm5_sniff` · `pm5_trace` | Escuchar lector ↔ tarjeta, guardar la traza y analizarla |
@@ -58,6 +58,11 @@ Es una red contra errores, no una garantía: el riesgo se decide con reglas, y a
 - El botón, con **una sola pulsación corta**: si lo mantienes pulsado arranca el modo autónomo, y dos seguidas la apagan.
 - `pm5_dump` dice si el volcado está completo (`complete`): si hay bloques protegidos, el cliente guarda lo que ha podido
   leer.
+- Los volcados y flasheos del firmware siguen hasta el final aunque se cierre el servidor, y no se pueden parar. Su salida
+  queda en `logs/`. Lo demás se para con `pm5_task`.
+- Para proteger una NTAG, da a `pm5_write_ntag` la contraseña, el PACK y la configuración a la vez: los escribe en un orden
+  seguro. Los dos primeros no se pueden leer, así que los comprueba autenticándose.
+- Al compilar otra versión se parte de cero: si falla, no hay cliente hasta que una compilación termine bien.
 - Si otro programa tiene abierto el puerto, espera hasta 12 s y, si no lo suelta, dice cuál es.
 - Las claves se ocultan en las respuestas **por patrones**: cubre los formatos conocidos, no todos. Si quieres verlas,
   pídeselas al agente (`show_keys`).
@@ -68,7 +73,7 @@ Es una red contra errores, no una garantía: el riesgo se decide con reglas, y a
 
 ## Estado
 Probado con una Proxmark5 con módulo de batería en macOS. En Linux pasan las pruebas sin aparato; con aparato no se ha
-probado. Con tarjetas reales solo se ha probado a leer una NTAG213 y una MIFARE Classic EV1. Sin probar todavía: flashear bootrom y OS con estas herramientas, recuperación por DFU y
-Bluetooth.
+probado. Con tarjetas reales solo se ha probado a leer una NTAG213 y una MIFARE Classic EV1. Sin probar todavía: flashear cualquier parte con estas herramientas, recuperación por DFU, proteger con contraseña una
+etiqueta real y Bluetooth.
 
 El funcionamiento interno y cómo colaborar están en la [guía en inglés](README.md). Licencia: GPL-3.0-or-later.

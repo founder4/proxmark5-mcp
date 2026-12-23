@@ -31,8 +31,11 @@ def existing_file(name: str) -> Path:
 
 
 def new_capture(name: str, folder: str, extension: str = "") -> Path:
-    """A free path inside captures/, so that nothing is ever overwritten."""
-    name = re.sub(r"[^\w.-]+", "_", name).strip("._") or "capture"
+    """A free path inside captures/, so that nothing is ever overwritten.
+
+    Without dots in the name: the client would take what follows for an extension, and change it.
+    """
+    name = re.sub(r"[^\w-]+", "_", name).strip("_") or "capture"
     parent = config.CAPTURES / (re.sub(r"[^\w-]+", "_", folder).strip("_") or "misc")
     parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     path = parent / (name + extension)

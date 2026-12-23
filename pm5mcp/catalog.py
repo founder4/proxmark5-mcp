@@ -85,25 +85,29 @@ def _relevance(command: Command, words: list[str]) -> int:
     )
 
 
-@functools.lru_cache(maxsize=1)
 def load() -> dict[str, Command]:
-    saved = _read_saved()
+    """The commands of the client as it is now: it may be built again while the server runs."""
+    return _load(_client_build())
+
+
+@functools.lru_cache(maxsize=1)
+def _load(build: tuple[str, int]) -> dict[str, Command]:
+    saved = _read_saved(build)
     commands = saved if saved is not None else generate()
     return {name: Command(name, **fields) for name, fields in commands.items()}
 
 
-def _read_saved() -> dict[str, dict[str, Any]] | None:
+def _read_saved(build: tuple[str, int]) -> dict[str, dict[str, Any]] | None:
     """The saved catalogue, or None if it is missing or belongs to another build of the client."""
     try:
         saved = json.loads(config.CATALOG.read_text())
     except (OSError, ValueError):
         return None
-    return saved["commands"] if saved.get("client") == _client_build() else None
+    return saved["commands"] if saved.get("client") == list(build) else None
 
 
-def _client_build() -> list[str | int]:
-    path = config.client()
-    return [path, config.CLIENT.stat().st_mtime_ns]
+def _client_build() -> tuple[str, int]:
+    return config.client(), config.CLIENT.stat().st_mtime_ns
 
 
 def generate() -> dict[str, dict[str, Any]]:
@@ -116,7 +120,7 @@ def generate() -> dict[str, dict[str, Any]]:
     partial = config.CATALOG.with_suffix(".tmp")
     partial.write_text(json.dumps({"client": _client_build(), "commands": commands}))
     partial.replace(config.CATALOG)
-    load.cache_clear()
+    _load.cache_clear()
     return commands
 
 

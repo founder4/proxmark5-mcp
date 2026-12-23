@@ -48,6 +48,8 @@ def _macos_ports() -> list[str]:
     ports = set()
     is_proxmark = False
     for line in _output("ioreg", "-r", "-c", "IOUSBHostDevice", "-l").splitlines():
+        if "<class IOUSBHostDevice," in line:
+            is_proxmark = False  # another device, which may not say who made it
         # Lines look like: "USB Vendor Name" = "proxmark.org"
         parts = line.split('"')
         if len(parts) < 4:

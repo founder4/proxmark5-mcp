@@ -54,6 +54,7 @@ BY_NAME: dict[Level, dict[str, str]] = {
         "script run": "a script can do anything",
         "mem wipe": "it erases the external memory",
         "mem spiffs wipe": "it erases the files in the external memory",
+        "mem spiffs format": "it erases the files in the external memory",
         "hw tearoff": "it sets up a power cut halfway through the next write",
         "emv exec": "a transaction advances the counter of the bank card",
         "emv scan": "a transaction advances the counter of the bank card",
@@ -93,7 +94,9 @@ BY_NAME: dict[Level, dict[str, str]] = {
         "hf felica writev2": "some FeliCa blocks hold keys or lock the card for good",
         "hf fudan wrbl": "some blocks hold keys and permissions",
         "hf 14b restore": "the first blocks are one-time or counters",
+        "lf em 4x05 restore": "it also writes the password and the configuration",
         "lf em 4x50 restore": "it also writes the protection word",
+        "lf t55xx restore": "it also writes the configuration, and the password if there is one",
         "lf hitag restore": "it also writes keys and configuration, which has lock bits",
         "lf hitag hts restore": "it also writes keys and configuration, which has lock bits",
     },
@@ -152,6 +155,7 @@ BY_NAME: dict[Level, dict[str, str]] = {
         "smart brute": "",
     },
     Level.EMULATE: {
+        "hf mf sim": "without -i it returns at once, and it only lasts until the session is idle",
         "lf hid brute": "",
         "lf awid brute": "",
         "lf em 410x brute": "",
@@ -182,14 +186,14 @@ VERBS = {
         slixprivacydisable slixeasenable slixeasdisable updkey updakey wrpwd unlock setpin erase
         deleteapp deletefile delete block unblock setmod makemfclicense createdelegateapp gdmsetsig
         purchase credit overdraft creditepurse incr crs createkeyfile authexternal changefs
-        createmfcmapping
+        createmfcmapping clearrecfile
     """),
     Level.WRITE: _words("""
         clone wrbl restore write wipe wrpg awrite writev2 writebinary writerecord cwrite writeafi
         writedsfid encode ndefwrite ndefformat madwrite csetuid csetblk cwipe cload cformat gsetblk
         gload gchpwd gdmsetblk gdmsetcfg gdmsethidblk gdmsetuid gdmwipe gen3blk gen3uid setuid
         setconfig esetblk eload eclr ecfill encodehid amiibo create createfile createapp
-        createvaluefile createrecordfile createdir value clearrecfile format modify append smart2nfc
+        createvaluefile createrecordfile createdir value format modify append smart2nfc
         deviceconfig special config setmux dbg sethfthresh setlfdivisor powersave on off pairing
         forget txpower idle name setcap unplug vchg charge sleep mode timeout load upload remove
         rename copy mount unmount baudrate setclock fpgaoff clear pwrpwm start stop setdebugmode ant
@@ -278,5 +282,9 @@ OVERRIDES = ("force", "pg1", "po", "sb", "tm")
 
 # ISO 7816 instructions that only read: SELECT, READ BINARY/RECORD, GET DATA/RESPONSE
 READ_INSTRUCTIONS = frozenset({0xA4, 0xB0, 0xB1, 0xB2, 0xB3, 0xCA, 0xCB, 0xC0})
+PROPRIETARY_CLASSES = 0x80  # from this class on, each maker decides what the instructions do
+EMV_GET_DATA = (0x80, 0xCA)  # also in GlobalPlatform
 # First byte of the raw ISO 14443-A commands that only read or select
 READ_14A = frozenset({0x1B, 0x26, 0x30, 0x39, 0x3A, 0x3C, 0x50, 0x52, 0x60})
+# The same for Topaz: RALL, READ, READ8, RSEG and RID
+READ_TOPAZ = frozenset({0x00, 0x01, 0x02, 0x10, 0x26, 0x52, 0x78})

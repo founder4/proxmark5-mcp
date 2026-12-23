@@ -12,29 +12,29 @@ from itertools import zip_longest
 from pathlib import Path
 from typing import Any
 
+from .cardmap import LAYOUTS, layout_of
 from .errors import PM5Error
 from .ntag import PWD_AUTH, WRITE
-from .redact import MASK
+from .redact import MASK, ULTRALIGHT_C_KEY
 
 HEADER = struct.Struct("<IHH")  # start, duration, and size with the direction in the top bit
 READ, FAST_READ = 0x30, 0x3A
 SELECT_CASCADE_1, SELECT_CASCADE_2, SELECT_NVB = 0x93, 0x95, 0x70
 CASCADE_TAG = 0x88  # the UID continues in the next cascade level
 PAGE = 4  # bytes
+GET_VERSION = 0x60
 COMMANDS = {
     READ: "READ",
     FAST_READ: "FAST_READ",
     WRITE: "WRITE",
     0xA0: "COMPAT_WRITE",
-    0x60: "GET_VERSION",
+    GET_VERSION: "GET_VERSION",
     PWD_AUTH: "PWD_AUTH",
     0x39: "READ_CNT",
     0x3C: "READ_SIG",
     0x50: "HALT",
     0xA5: "INCR_CNT",
 }
-# Where PWD and PACK live on NTAG213, 215 and 216. They can also be written like any other page
-SECRET_PAGES = frozenset({0x2B, 0x2C, 0x85, 0x86, 0xE5, 0xE6})
 
 
 @dataclass(frozen=True)
@@ -83,10 +83,31 @@ def summarize_ntag(
 
     PWD and PACK are never returned, only whether they match the given ones.
     """
-    summary = _NtagSummary(pwd, pack)
+    summary = _NtagSummary(pwd, pack, secret_pages(frames))
     for sent, reply in _exchanges(frames):
         summary.add(sent, reply)
     return {"frames": len(frames), **summary.as_dict()}
+
+
+def secret_pages(frames: list[Frame]) -> set[int]:
+    """Where the tag of the conversation keeps its password and PACK, or its key.
+
+    They can be written like any other page. Unless the tag says its model, those of every model
+    that has all the pages in use count.
+    """
+    highest = 0
+    for sent, reply in _exchanges(frames):
+        if sent[0] == GET_VERSION and reply and (layout := layout_of(reply.payload or b"")):
+            return {layout.config + 2, layout.config + 3}
+        if sent[0] in (READ, FAST_READ, WRITE):
+            highest = max(highest, sent[1])
+    pages = {
+        layout.config + extra
+        for layout in LAYOUTS
+        for extra in (2, 3)
+        if layout.config and highest < layout.pages
+    }
+    return pages | (set(ULTRALIGHT_C_KEY) if highest < ULTRALIGHT_C_KEY.stop else set())
 
 
 def _exchanges(frames: list[Frame]) -> Iterator[tuple[bytes, Frame | None]]:
@@ -97,8 +118,9 @@ def _exchanges(frames: list[Frame]) -> Iterator[tuple[bytes, Frame | None]]:
 
 
 class _NtagSummary:
-    def __init__(self, pwd: bytes | None, pack: bytes | None) -> None:
+    def __init__(self, pwd: bytes | None, pack: bytes | None, secret_pages: set[int]) -> None:
         self._pwd, self._pack = pwd, pack
+        self._secret_pages = secret_pages
         self._first_half_of_uid = b""
         self._uids: list[str] = []
         self._commands: Counter[str] = Counter()
@@ -141,7 +163,7 @@ class _NtagSummary:
         self._writes.append(
             {
                 "page": page,
-                "data": MASK if page in SECRET_PAGES else data.hex().upper(),
+                "data": MASK if page in self._secret_pages else data.hex().upper(),
                 "accepted": acknowledged,
             }
         )

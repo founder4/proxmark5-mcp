@@ -12,7 +12,7 @@ from ..app import CHANGES, READS, SAVES, engine, in_thread, tool
 from ..errors import NotAllowedError, PM5Error
 from ..output import present
 from ..permission import NOT_ASKED, Permission, Question, ask, require
-from ..redact import redact
+from ..redact import redact, redact_command
 from ..risk_rules import Level
 from ..session import clean
 
@@ -95,7 +95,8 @@ async def pm5_run(
     if found.needs_confirmation:
         require(permission, command)
     if found.level not in (Level.LOCAL, Level.READ):
-        audit.record(action="command", level=found.level, command=redact(command)[0])
+        shown = redact_command(command, hide_data=found.needs_confirmation)
+        audit.record(action="command", level=found.level, command=shown)
 
     answer: dict[str, Any] = {"command": resolved.name, "risk": found.level}
     if found.reason and not found.needs_confirmation:
@@ -124,8 +125,11 @@ async def pm5_task(
 ) -> dict[str, Any]:
     """Checks or stops whatever is in the background (command, sniff or emulation).
 
-    To read only what is new, pass the `until` of the previous answer as since.
+    It also stops a pm5_run that has not returned yet. To read only what is new, pass the `until`
+    of the previous answer as since.
     """
+    if running := engine.foreground:
+        return await _foreground(running, stop=action == "stop")
     task = engine.task
     if not task:
         return {"task": None}
@@ -142,8 +146,19 @@ async def pm5_task(
         "done": task.done,
         "until": len(output),
         "code": task.result.code if task.result else None,
-        "error": task.error or None,
+        "error": redact(task.error)[0] or None,
     } | present(clean(output[max(0, since) :]), show_keys=show_keys)
+
+
+async def _foreground(running: str, *, stop: bool) -> dict[str, Any]:
+    if stop:
+        await in_thread(engine.stop_foreground)
+    return {
+        "task": redact(running)[0],
+        "kind": "foreground",
+        "done": stop,
+        "next": "the call that started it returns its output",
+    }
 
 
 def _clamp(value: float, highest: int) -> int:

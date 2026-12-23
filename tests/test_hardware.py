@@ -92,11 +92,20 @@ def made_up_ntag213():
     return version + bytes(3) + last_page + bytes(44) + pages.ljust(45 * 4, b"\0")
 
 
-async def test_emulate_and_stop(client, tmp_path):
+def made_up_classic():
+    block_0 = bytes.fromhex("1122334444080400") + bytes(8)
+    trailer = bytes.fromhex("FFFFFFFFFFFF FF078069 FFFFFFFFFFFF")
+    return (block_0 + bytes(32) + trailer) + (bytes(48) + trailer) * 15
+
+
+@pytest.mark.parametrize(
+    ("kind", "content"), [("ntag", made_up_ntag213()), ("mifare_classic_1k", made_up_classic())]
+)
+async def test_emulate_and_stop(client, tmp_path, kind, content):
     path = tmp_path / "tag.bin"
-    path.write_bytes(made_up_ntag213())
-    await call(client, "pm5_emulate", action="start", file=str(path))
-    await anyio.sleep(1)
+    path.write_bytes(content)
+    await call(client, "pm5_emulate", action="start", file=str(path), kind=kind)
+    await anyio.sleep(2.5)  # longer than the session lasts when idle
     assert not (await call(client, "pm5_task"))["done"]
     assert (await call(client, "pm5_emulate", action="stop"))["stopped"]
     await assert_it_answers(client)

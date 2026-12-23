@@ -174,3 +174,26 @@ def test_files_it_cannot_draw(tmp_path, name, content):
     path.write_bytes(content)
     with pytest.raises(PM5Error):
         draw(path)
+
+
+ONLY_B = "0F 00 FF 69"  # only key B reads the blocks, and it is never shown
+
+
+@pytest.mark.parametrize(
+    ("key_b", "blocks", "data", "note"),
+    [
+        (KEY_B, {"read": 4}, "00", "empty"),
+        (ZEROS, {"read": 1}, "??", ""),
+        (FF, {"read": 1, "doubtful": 3}, "00", "empty, or not read"),
+    ],
+    ids=["known", "missing", "doubtful"],
+)
+def test_blocks_only_key_b_reads(tmp_path, key_b, blocks, data, note):
+    """If that key is not known, the zeros may be what the client writes for want of the data."""
+    drawn = draw(dump(tmp_path / "a.bin", f"{KEY_A} {ONLY_B} {key_b}"))
+    assert {name: drawn["blocks"].get(name) for name in blocks} == blocks
+    assert sum(drawn["blocks"].values()) == 2 * drawn["blocks"]["total"]
+    row = rows(drawn)["1"]
+    assert row[0].startswith(data)
+    assert row[1] == "B"
+    assert row[3].startswith(note)

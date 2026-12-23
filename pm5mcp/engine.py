@@ -45,6 +45,8 @@ class Engine:
         self.task: Task | None = None
         self._in_use = threading.Lock()
         self._current = ""
+        self._can_be_stopped = True
+        self._turns = 0
         self._interrupt = threading.Event()
         self._session: Session | None = None
         self._port_lock: PortLock | None = None
@@ -121,13 +123,34 @@ class Engine:
                 )
             time.sleep(0.05)
 
+    @property
+    def foreground(self) -> str:
+        """What is running for a call that has not returned yet, if anything."""
+        return "" if self.task and not self.task.done else self._current
+
+    def stop_foreground(self) -> None:
+        """Interrupts it, and waits for it to let go. Its own call returns what it had printed."""
+        what, turn = self._current, self._turns
+        if not what:
+            return  # it has just ended
+        if not self._can_be_stopped:
+            raise BusyError(f"`{what}` must not be cut halfway", "wait until it finishes")
+        self._interrupt.set()
+        deadline = time.monotonic() + 15
+        while self._current and self._turns == turn:
+            if time.monotonic() > deadline:
+                raise PM5Error(f"`{what}` is still running", f"{BUTTON} and repeat the call")
+            time.sleep(0.05)
+
     @contextlib.contextmanager
-    def turn(self, what: str, wait: float = 3) -> Iterator[None]:
+    def turn(self, what: str, wait: float = 3, *, can_be_stopped: bool = True) -> Iterator[None]:
         """Reserves the Proxmark. Everything that uses it goes through here."""
         if not self._in_use.acquire(timeout=wait):
             raise BusyError(f"The Proxmark is busy with `{self._current}`", SEE_TASK)
-        self._current = what
         self._interrupt.clear()
+        self._turns += 1
+        self._can_be_stopped = can_be_stopped
+        self._current = what
         try:
             yield
         finally:
@@ -137,7 +160,7 @@ class Engine:
     @contextlib.contextmanager
     def exclusive(self, what: str) -> Iterator[str]:
         """Reserves the port for another mode of the client, such as dumping or flashing."""
-        with self.turn(what):
+        with self.turn(what, can_be_stopped=False):
             self._cancel_idle_timer()
             self.release()
             port = choose_port()

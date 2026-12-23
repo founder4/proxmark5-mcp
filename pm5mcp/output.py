@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
@@ -14,10 +15,13 @@ from .redact import redact
 LONGEST_TEXT = 14_000  # characters
 
 
-def present(text: str, *, show_keys: bool = False) -> dict[str, Any]:
+def present(
+    text: str, *, show_keys: bool = False, secret_pages: Collection[int] = ()
+) -> dict[str, Any]:
+    """`secret_pages`: those of the tag in a trace that hold its password, PACK or key."""
     answer: dict[str, Any] = {}
     if not show_keys:
-        text, hidden = redact(text)
+        text, hidden = redact(text, secret_pages)
         if hidden:
             answer["keys_hidden"] = hidden
     if len(text) > LONGEST_TEXT:
