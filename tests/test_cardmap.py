@@ -157,11 +157,106 @@ def test_the_password_is_hidden_unless_asked_for(tmp_path):
     assert rows(draw(path, show_keys=True))["43"][0] == "01 02 03 04"
 
 
+# --- Ultralight C and NTAG203: from before GET_VERSION ---
+
+FACTORY_KEY = ["42524541", "4B4D4549", "46594F55", "43414E21"]
+
+
+def early(path, pages, **changes):
+    """The client leaves the version as zeros, as these do not give one."""
+    data = [bytes(4)] * 48
+    data[42] = bytes.fromhex("30000000")
+    for page, content in changes.items():
+        data[int(page[1:])] = bytes.fromhex(content)
+    path.write_bytes(bytes(56) + b"".join(data[:pages]))
+    return path
+
+
+@pytest.mark.parametrize(
+    ("auth0", "auth1", "asks"),
+    [
+        ("30000000", "00000000", {3: "-", 4: "-", 43: "-"}),  # as it comes from the factory
+        ("04000000", "00000000", {3: "-", 4: "read+write", 43: "read+write"}),
+        ("2A000000", "01000000", {41: "-", 42: "write", 43: "write"}),
+        ("00000000", "00000000", {4: "?"}),  # not a valid page
+    ],
+)
+def test_what_asks_for_the_key_of_an_ultralight_c(tmp_path, auth0, auth1, asks):
+    drawn = draw(early(tmp_path / "a.bin", 48, p42=auth0, p43=auth1))
+    assert drawn["card"] == "Ultralight C"
+    assert {page: rows(drawn)[str(page)][2] for page in asks} == asks
+
+
+# From the data sheets: MF0ICU2 rev. 3.4, table 7, and NTAG203 rev. 3.0, figure 7
+@pytest.mark.parametrize(
+    ("locks", "locked"),
+    [
+        ("02000000", range(16, 20)),
+        ("04000000", range(20, 24)),
+        ("08000000", range(24, 28)),
+        ("20000000", range(28, 32)),
+        ("40000000", range(32, 36)),
+        ("80000000", range(36, 40)),
+        ("11000000", []),  # these only lock the lock bits
+        ("00100000", [41]),
+        ("00200000", [42]),
+        ("00400000", [43]),
+        ("00800000", range(44, 48)),
+        ("000F00BD", []),
+    ],
+)
+@pytest.mark.parametrize("pages", [42, 48])
+def test_the_locks_of_the_early_models(tmp_path, pages, locks, locked):
+    table = rows(draw(early(tmp_path / "a.bin", pages, p40=locks)))
+    found = [page for page in range(2, pages) if table[str(page)][1] == "yes"]
+    assert found == [page for page in locked if page < pages]
+
+
+def test_an_ntag203_has_no_password(tmp_path):
+    drawn = draw(early(tmp_path / "a.bin", 42))
+    assert drawn["card"] == "NTAG203"
+    assert {row[2] for row in rows(drawn).values()} == {"-"}
+    assert rows(drawn)["40"][-1] == "dynamic locks"
+    assert rows(drawn)["41"][-1] == "counter"
+
+
+def test_the_key_of_an_ultralight_c_is_hidden_unless_asked_for(tmp_path):
+    key = {f"p{44 + i}": part for i, part in enumerate(FACTORY_KEY)}
+    path = early(tmp_path / "a.bin", 48, **key)
+    assert [rows(draw(path))[str(page)][0] for page in range(44, 48)] == ["** ** ** **"] * 4
+    assert rows(draw(path, show_keys=True))["44"][0] == "42 52 45 41"
+    empty = rows(draw(early(tmp_path / "b.bin", 48)))
+    assert empty["47"][-1] == "3DES key: the tag never shows it, and it is not in the file"
+
+
+@pytest.mark.parametrize("read", [4, 44])
+def test_an_ultralight_c_read_without_its_key(tmp_path, read):
+    """The client keeps only what it read, and nothing that tells the model."""
+    drawn = draw(early(tmp_path / "a.bin", read))
+    assert drawn["card"] == "Ultralight C"
+    assert drawn["pages"] == {"total": 48, "read": read, "missing": 48 - read}
+    assert any("does not say the model" in line for line in drawn["legend"])
+
+
+def test_an_ultralight_c_from_a_flipper(tmp_path):
+    """It writes all the pages, with zeros in those it did not read."""
+    path = tmp_path / "a.nfc"
+    lines = ["Device type: NTAG/Ultralight", "NTAG/Ultralight type: Mifare Ultralight C"]
+    lines += ["Mifare version: 00 00 00 00 00 00 00 00", "Pages total: 48", "Pages read: 4"]
+    path.write_text("\n".join(lines + [f"Page {page}: 00 00 00 00" for page in range(48)]))
+    drawn = draw(path)
+    assert drawn["card"] == "Ultralight C"
+    assert drawn["pages"] == {"total": 48, "read": 4, "missing": 44}
+    assert rows(drawn)["4"][:3] == ["?? ?? ?? ??", "-", "?"]
+    assert not any("does not say the model" in line for line in drawn["legend"])
+
+
 @pytest.mark.parametrize(
     ("name", "content"),
     [
         ("a.bin", b"hello"),
-        ("a.bin", bytes(56 + 4 * 30)),
+        ("a.bin", bytes(56 + 4 * 60)),
+        ("a.bin", NTAG213[:6] + b"\x55\x03" + bytes(48 + 4 * 30)),  # a model it does not know
         ("a.json", b"{"),
         ("a.json", b"[]"),
         ("a.json", b'{"FileType": "15693 v4", "blocks": {}}'),

@@ -15,7 +15,7 @@ from typing import Any
 from .cardmap import LAYOUTS, layout_of
 from .errors import PM5Error
 from .ntag import PWD_AUTH, WRITE
-from .redact import MASK, ULTRALIGHT_C_KEY
+from .redact import MASK
 
 HEADER = struct.Struct("<IHH")  # start, duration, and size with the direction in the top bit
 READ, FAST_READ = 0x30, 0x3A
@@ -98,16 +98,10 @@ def secret_pages(frames: list[Frame]) -> set[int]:
     highest = 0
     for sent, reply in _exchanges(frames):
         if sent[0] == GET_VERSION and reply and (layout := layout_of(reply.payload or b"")):
-            return {layout.config + 2, layout.config + 3}
+            return set(layout.secrets)
         if sent[0] in (READ, FAST_READ, WRITE):
             highest = max(highest, sent[1])
-    pages = {
-        layout.config + extra
-        for layout in LAYOUTS
-        for extra in (2, 3)
-        if layout.config and highest < layout.pages
-    }
-    return pages | (set(ULTRALIGHT_C_KEY) if highest < ULTRALIGHT_C_KEY.stop else set())
+    return {page for layout in LAYOUTS if highest < layout.pages for page in layout.secrets}
 
 
 def _exchanges(frames: list[Frame]) -> Iterator[tuple[bytes, Frame | None]]:

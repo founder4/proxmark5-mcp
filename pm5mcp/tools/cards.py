@@ -108,9 +108,9 @@ async def pm5_map(file: str, show_keys: bool = False) -> dict[str, Any]:
     """Draws the whole memory of a card from a saved file, by sectors and blocks or by pages.
 
     It shows what was read and what is missing (??), which keys are known, and what each part asks
-    for. Takes MIFARE Classic, NTAG21x and Ultralight: dumps (.bin, .json), MIFARE key files and
-    Flipper .nfc files. For the card on the antenna, save it first with pm5_dump. Show the table to
-    the user as it comes, in a code block.
+    for. Takes MIFARE Classic, NTAG and Ultralight, C included: dumps (.bin, .json), MIFARE key
+    files and Flipper .nfc files. For the card on the antenna, save it first with pm5_dump. Show
+    the table to the user as it comes, in a code block.
     """
     return await in_thread(cardmap.draw, existing_file(file), show_keys=show_keys)
 

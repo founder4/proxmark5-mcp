@@ -62,7 +62,6 @@ PAGE_ROW = re.compile(
     r"^(?P<start>\[=\]\s+(?P<page>\d+)/0x[0-9A-Fa-f]{2} \| )"
     r"(?:[0-9A-Fa-f]{2} ){4}\|(?P<lock>[^|]*)\|.*$"
 )
-ULTRALIGHT_C_KEY = range(44, 48)  # its 3DES key; a card of 48 pages
 # T55xx dumps: [+]  07 | 51243648 | Q$6H. Block 0 says whether block 7 is the password
 T55XX_HEADER = re.compile(r"^\[\+\] blk \| hex data \|")
 T55XX_ROW = re.compile(r"^(?P<start>\[\+\]  (?P<block>\d\d) \| )(?P<data>[0-9A-F]{8}) \|.*$")
@@ -155,13 +154,7 @@ class _Reader:
 
 def _secret_pages(last: int) -> set[int]:
     """The pages with the password and the PACK, or the key, of a dump whose last page is that."""
-    pages = last + 1
-    if pages == ULTRALIGHT_C_KEY.stop:
-        return set(ULTRALIGHT_C_KEY)
-    for layout in LAYOUTS:
-        if layout.config and layout.pages == pages:
-            return {layout.config + 2, layout.config + 3}
-    return set()
+    return {page for layout in LAYOUTS if layout.pages == last + 1 for page in layout.secrets}
 
 
 def _mask_trailer(match: re.Match[str]) -> str:

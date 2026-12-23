@@ -25,7 +25,8 @@ CLASSIC_SIZES = frozenset({320, 1024, 1152, 2048, 4096})  # 1152: EV1 1K with it
 KEY_FILE_SIZES = frozenset({60, 192, 216, 384, 480})
 MFU_HEADER = 56
 SUPPORTED = (
-    "MIFARE Classic, NTAG21x and Ultralight (EV1): .bin and .json of the client, Flipper .nfc"
+    "MIFARE Classic, NTAG203, NTAG21x and Ultralight (EV1 and C): "
+    ".bin and .json of the client, Flipper .nfc"
 )
 
 
@@ -34,6 +35,7 @@ class Memory:
     units: list[Bytes]  # blocks of 16 bytes, or pages of 4
     classic: bool = False
     version: bytes = b""
+    total: int = 0  # pages of the card, if the file says so
     ff_may_be_unknown: bool = False
     only_keys: bool = False
 
@@ -82,6 +84,7 @@ def _from_flipper(text: str) -> Memory:
     memory = Memory(units, rows[0][0] == "Block", bytes.fromhex(version[1]) if version else b"")
     read = re.search(r"^Pages read: (\d+)$", text, re.M)
     if read and not memory.classic:
+        memory.total = len(memory.units)
         memory.units = memory.units[: int(read[1])]
     return memory
 
@@ -283,26 +286,76 @@ def _block_note(number: int, data: Bytes, read: str) -> str:
     return "" if any(known) else "empty"
 
 
-# --- NTAG21x and Ultralight ---
+# --- NTAG and Ultralight ---
+
+# Ultralight C and NTAG203: which bit of their page 40 locks each group of pages. The bits that
+# are missing here lock the lock bits themselves
+EARLY_LOCKS, EARLY_COUNTER = 40, 41
+EARLY_LOCK_BITS = {
+    range(16, 20): 1,
+    range(20, 24): 2,
+    range(24, 28): 3,
+    range(28, 32): 5,
+    range(32, 36): 6,
+    range(36, 40): 7,
+    range(41, 42): 12,
+    range(42, 43): 13,
+    range(43, 44): 14,
+    range(44, 48): 15,
+}
 
 
 class Layout(NamedTuple):
     name: str
     pages: int
-    config: int = 0  # first configuration page; the password and PACK come two pages later
-    lock_span: int = 0  # pages behind each dynamic lock bit; they are in the page before config
+    config: int = 0  # first configuration page; the password and PACK, or the key, come after two
+    lock_span: int = 0  # pages behind each dynamic lock bit
+    early: bool = False  # from before GET_VERSION and passwords
+
+    @property
+    def locks(self) -> int:
+        """The page with the dynamic locks, or 0."""
+        if self.early:
+            return EARLY_LOCKS
+        return self.config - 1 if self.lock_span else 0
+
+    @property
+    def secrets(self) -> dict[int, int]:
+        """The pages with the password and PACK, or the key, and how many bytes they take."""
+        if not self.config:
+            return {}
+        first = self.config + 2
+        return (
+            dict.fromkeys(range(first, self.pages), PAGE)
+            if self.early
+            else {first: 4, first + 1: 2}
+        )
+
+    def lock_bit(self, page: int) -> int | None:
+        """Which bit of the dynamic locks is for that page."""
+        if self.early:
+            return next((bit for pages, bit in EARLY_LOCK_BITS.items() if page in pages), None)
+        return (page - 16) // self.lock_span if 16 <= page < self.locks else None
 
 
+ULTRALIGHT_C = Layout("Ultralight C", 48, 42, early=True)
 LAYOUTS = [
     Layout("Ultralight", 16),
     Layout("NTAG210 / Ultralight EV1 (48 bytes)", 20, 16),
     Layout("NTAG212 / Ultralight EV1 (128 bytes)", 41, 37, 2),
+    Layout("NTAG203", 42, early=True),
     Layout("NTAG213", 45, 41, 2),
+    ULTRALIGHT_C,
     Layout("NTAG215", 135, 131, 16),
     Layout("NTAG216", 231, 227, 16),
 ]
 # By the storage size that GET_VERSION returns. The vendor is ignored: clones have their own
 PAGES_BY_STORAGE = {0x0B: 20, 0x0E: 41, 0x0F: 45, 0x11: 135, 0x13: 231}
+LOWEST_AUTH0 = 3  # in an Ultralight C; anything lower is not valid
+ASSUMED = (
+    "The file does not say the model. It is taken for an Ultralight C, the only one of these that "
+    "can be read in part and does not give its version"
+)
 STATIC_NOTES = {0: "UID", 1: "UID", 2: "static locks", 3: "capability container"}
 
 
@@ -318,14 +371,32 @@ class Protection:
 
     def __post_init__(self) -> None:
         config = self.layout.config
+        if self.layout.locks:
+            self.notes[self.layout.locks] = "dynamic locks"
+        if self.layout.early:
+            self.notes[EARLY_COUNTER] = "counter"
         if not config:
             self.first_protected = 0xFF
             return
-        auth0, access = self.units[config][3], self.units[config + 1][0]
-        if self.layout.lock_span:
-            self.notes[config - 1] = "dynamic locks"
         self.notes |= {config: "configuration", config + 1: "access"}
+        if self.layout.early:
+            self._read_key_settings(config)
+        else:
+            self._read_password_settings(config)
+
+    def _read_key_settings(self, config: int) -> None:
+        self.notes |= dict.fromkeys(self.layout.secrets, "3DES key")
+        auth0, auth1 = self.units[config][0], self.units[config + 1][0]
+        if auth0 is None or auth1 is None or auth0 < LOWEST_AUTH0:
+            return
+        self.first_protected = auth0
+        self.reads_too = not auth1 & 1
+        asks = f"key from page {auth0}" if auth0 < self.layout.pages else "no page asks for the key"
+        self.notes[config] = f"configuration: {asks}"
+
+    def _read_password_settings(self, config: int) -> None:
         self.notes |= {config + 2: "password", config + 3: "PACK"}
+        auth0, access = self.units[config][3], self.units[config + 1][0]
         if auth0 is None or access is None:
             return
         self.first_protected = auth0
@@ -345,32 +416,28 @@ class Protection:
         if page < 3:
             return "yes" if page < 2 else "-"
         if page < 16:
-            return self._bit(2, 2 + page // 8, page % 8)
-        config, span = self.layout.config, self.layout.lock_span
-        if not span or page >= config - 1:
-            return "-"
-        index = (page - 16) // span
-        return self._bit(config - 1, index // 8, index % 8)
+            return self._bit(2, 16 + page)  # the static ones are the last two bytes of page 2
+        bit = self.layout.lock_bit(page)
+        return "-" if bit is None else self._bit(self.layout.locks, bit)
 
-    def _bit(self, page: int, byte: int, bit: int) -> str:
-        value = self.units[page][byte]
+    def _bit(self, page: int, bit: int) -> str:
+        value = self.units[page][bit // 8]
         if value is None:
             return "?"
-        return "yes" if value >> bit & 1 else "-"
+        return "yes" if value >> bit % 8 & 1 else "-"
 
 
 def _ultralight(memory: Memory, *, show_keys: bool) -> dict[str, Any]:
-    layout = _layout(memory)
+    layout, is_certain = _layout(memory)
     missing: list[Bytes] = [[None] * PAGE for _ in range(layout.pages - len(memory.units))]
     units = memory.units + missing
     protection = Protection(layout, units)
-    secrets = {layout.config + 2: PAGE, layout.config + 3: 2} if layout.config else {}
     rows = []
     for page, data in enumerate(units):
         note = protection.notes.get(page, "")
-        size = secrets.get(page, 0)
+        size = layout.secrets.get(page, 0)
         in_file = any(data[:size])
-        if size and None not in data and not in_file:
+        if size and not in_file:
             note += ": the tag never shows it, and it is not in the file"
         elif not note and None not in data and not any(data):
             note = "empty"
@@ -385,8 +452,9 @@ def _ultralight(memory: Memory, *, show_keys: bool) -> dict[str, Any]:
         "pages": _count(units),
         "legend": [
             "locked: it can never be written again",
-            "password: what asks for it",
+            f"password: what asks for {'the 3DES key' if layout.early else 'it'}",
             "??: not read",
+            *([] if is_certain else [ASSUMED]),
             *([] if show_keys else ["**: hidden key"]),
         ],
         "table": table.text(),
@@ -399,12 +467,16 @@ def layout_of(version: bytes) -> Layout | None:
     return next((layout for layout in LAYOUTS if layout.pages == pages), None)
 
 
-def _layout(memory: Memory) -> Layout:
+def _layout(memory: Memory) -> tuple[Layout, bool]:
+    """The model, and whether it is certain."""
     read = len(memory.units)
-    by_size = next((layout for layout in LAYOUTS if layout.pages == read), None)
+    size = memory.total or read
+    by_size = next((layout for layout in LAYOUTS if layout.pages == size), None)
     layout = layout_of(memory.version) or by_size
     if layout and read <= layout.pages:
-        return layout
+        return layout, True
+    if read < ULTRALIGHT_C.pages and not any(memory.version):
+        return ULTRALIGHT_C, False
     raise PM5Error(f"Unknown model, with {read} pages", "see it with `hf mfu view -f <file>`")
 
 
