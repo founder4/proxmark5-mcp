@@ -90,6 +90,7 @@ async def test_without_permission_nothing_runs(tmp_path, answer):
     assert "gen3freeze" in user.questions[0]
     assert result.is_error
     assert "has not confirmed" in text(result)
+    assert ("without ticking" in text(result)) == (answer.action == "accept")
 
 
 async def test_with_permission_it_reaches_the_device(tmp_path):
@@ -318,3 +319,46 @@ async def test_a_trace_in_a_folder_with_spaces(tmp_path):
         {"accepted": True, "pwd_matches": True, "pack_matches": False}
     ]
     assert "DAE55796" not in json.dumps(trace)
+
+
+class Antenna:
+    """A card that hf search misses: `answers` maps each command to what it prints."""
+
+    task = None
+
+    def __init__(self, answers):
+        self.answers = answers
+        self.commands = []
+
+    def run(self, command, *_, **__):
+        self.commands.append(command)
+        return Result(command, self.answers.get(command, ""), code=0, seconds=0.1)
+
+
+@pytest.mark.parametrize(
+    ("answers", "found"),
+    [
+        ({"hf 14a reader -@": "[+]  UID: 04 11 22 33 44 55 66"}, "ISO 14443-A tag"),
+        ({"hf 14b reader -@": "[+]  UID: D0 02 11 22 33 44 55 66"}, "ISO 14443-B tag"),
+        ({}, None),
+    ],
+    ids=["14a", "14b", "nothing"],
+)
+async def test_identify_polls_when_the_search_misses(monkeypatch, answers, found):
+    info = {"hf 14a info": "[+]  UID: 04 11", "hf 14b info": "[+]  UID: D0 02"}
+    antenna = Antenna(answers | info)
+    monkeypatch.setattr(cards, "engine", antenna)
+    async with Client(app.mcp) as client:
+        answer = data(await client.call_tool("pm5_identify", {"band": "hf"}))["hf"]
+    assert answer["found"] == found
+    assert ("note" in answer) == bool(found)
+    assert antenna.commands[0] == "hf search"
+
+
+async def test_identify_does_not_poll_what_the_search_found(monkeypatch):
+    antenna = Antenna({"hf search": "[+] Valid ISO 14443-A tag found"})
+    monkeypatch.setattr(cards, "engine", antenna)
+    async with Client(app.mcp) as client:
+        answer = data(await client.call_tool("pm5_identify", {"band": "hf"}))["hf"]
+    assert answer["found"] == "ISO 14443-A tag"
+    assert antenna.commands == ["hf search"]

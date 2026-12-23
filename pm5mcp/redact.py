@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 
-from .cardmap import BLOCK, KEY, Access
+from .cardmap import BLOCK, KEY, LAYOUTS, Access
 
 MASK = "[hidden]"
 
@@ -42,6 +42,14 @@ CLASSIC_KEY = re.compile(r"\b(?P<secret>[0-9A-Fa-f]{12})\b")
 BLOCK_ROW = re.compile(
     r"(?P<start>^\[=\][\s\d|]*?\b(?P<block>\d+) \| )(?P<data>(?:[0-9A-Fa-f]{2} ){16})\|.*"
 )
+# NTAG and Ultralight dumps: the header says which page is the last, and so which ones hold secrets
+LAST_PAGE = re.compile(r"Max data page\.+ (?P<page>\d+)\b")
+# [=]  43/0x2B | 51 24 36 48 | ? | Q$6H
+PAGE_ROW = re.compile(
+    r"^(?P<start>\[=\]\s+(?P<page>\d+)/0x[0-9A-Fa-f]{2} \| )"
+    r"(?:[0-9A-Fa-f]{2} ){4}\|(?P<lock>[^|]*)\|.*$"
+)
+ULTRALIGHT_C_KEY = range(44, 48)  # its 3DES key; a card of 48 pages
 # The tag answers PWD_AUTH with the PACK, which is 2 bytes, and the CRC
 PACK_ANSWER = re.compile(r"(?<=\| Tag \|)(?P<secret>[0-9A-Fa-f]{2} {1,2}[0-9A-Fa-f]{2})(?= )")
 
@@ -51,7 +59,10 @@ def redact(text: str) -> tuple[str, int]:
     total = 0
     lines = []
     pack_comes_next = False
+    secret_pages: set[int] = set()
     for line in text.split("\n"):
+        if last := LAST_PAGE.search(line):
+            secret_pages = _secret_pages(int(last["page"]))
         patterns = PATTERNS
         if pack_comes_next and "| Tag |" in line:
             patterns = [PACK_ANSWER, *PATTERNS]
@@ -62,11 +73,25 @@ def redact(text: str) -> tuple[str, int]:
             patterns = [*patterns, CLASSIC_KEY]
         masked = BLOCK_ROW.sub(_mask_trailer, line)
         total += 2 * (masked != line)
+        if (row := PAGE_ROW.match(masked)) and int(row["page"]) in secret_pages:
+            masked = f"{row['start']}{MASK} |{row['lock']}| {MASK}"
+            total += 1
         for pattern in patterns:
             masked, count = pattern.subn(_mask, masked)
             total += count
         lines.append(masked)
     return "\n".join(lines), total
+
+
+def _secret_pages(last: int) -> set[int]:
+    """The pages with the password and the PACK, or the key, of a dump whose last page is that."""
+    pages = last + 1
+    if pages == ULTRALIGHT_C_KEY.stop:
+        return set(ULTRALIGHT_C_KEY)
+    for layout in LAYOUTS:
+        if layout.config and layout.pages == pages:
+            return {layout.config + 2, layout.config + 3}
+    return set()
 
 
 def _mask_trailer(match: re.Match[str]) -> str:

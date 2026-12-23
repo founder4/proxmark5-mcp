@@ -29,10 +29,31 @@ async def pm5_identify(
     for name in ("hf", "lf") if band == "both" else (band,):
         text = (await in_thread(engine.run, f"{name} search", 60)).text
         found = re.search(r"Valid (.+?) (?:found|detected)", text)
-        answer[name] = {"found": found.group(1) if found else None} | present(
-            text, show_keys=show_keys
-        )
+        kind, note = (found.group(1) if found else None), ""
+        if name == "hf" and not kind and (polled := await _poll_hf()):
+            kind, text = polled
+            note = "hf search missed it, and polling found it: the card may be badly placed"
+        answer[name] = {"found": kind} | present(text, show_keys=show_keys)
+        if note:
+            answer[name]["note"] = note
     return answer
+
+
+# hf search asks each protocol once, so a card that answers now and then can be missed
+POLLS = [
+    ("hf 14a reader -@", "hf 14a info", "ISO 14443-A tag"),
+    ("hf 14b reader -@", "hf 14b info", "ISO 14443-B tag"),
+]
+POLL_S = 3
+UID = re.compile(r"\bUID\s*:")
+
+
+async def _poll_hf() -> tuple[str, str] | None:
+    """The kind of card and its information, if polling each protocol for a while finds one."""
+    for poll, info, kind in POLLS:
+        if UID.search((await in_thread(engine.run, poll, POLL_S)).text):
+            return kind, (await in_thread(engine.run, info, 30)).text
+    return None
 
 
 class Dump(NamedTuple):

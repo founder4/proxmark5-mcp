@@ -74,3 +74,32 @@ def test_it_hides_the_password_and_pack_of_a_real_trace():
     assert not [secret for secret in ("DAE55796", "DA  E5  57  96", "|AB  DA") if secret in text]
     assert "READBLOCK(4)" in text
     assert "A8  1D" in text
+
+
+def ntag_dump(last_page, rows):
+    head = f"[=] Max data page... {last_page} ( {(last_page + 1) * 4} bytes )\n"
+    lines = [f"[=] {page:3d}/0x{page:02X} | {data} | ? | ...." for page, data in rows]
+    return head + "\n".join(lines)
+
+
+def test_it_hides_the_password_and_pack_pages_of_an_ntag213_dump():
+    rows = [(42, "80 05 00 00"), (43, "51 24 36 48"), (44, "9A 7E 00 00")]
+    text, hidden = redact(ntag_dump(44, rows))
+    assert "51 24 36 48" not in text
+    assert "9A 7E" not in text
+    assert "80 05 00 00" in text
+    assert "[=]  43/0x2B | [hidden] | ? | [hidden]" in text
+    assert hidden == 2
+
+
+def test_it_hides_the_key_pages_of_an_ultralight_c_dump():
+    rows = [(43, "01 00 00 00"), *[(page, "49 45 4D 4B") for page in range(44, 48)]]
+    text, hidden = redact(ntag_dump(47, rows))
+    assert "49 45 4D 4B" not in text
+    assert "01 00 00 00" in text
+    assert hidden == 4
+
+
+def test_a_partial_dump_keeps_its_pages():
+    dump = ntag_dump(3, [(2, "44 48 00 00"), (3, "E1 10 12 00")])
+    assert redact(dump) == (dump, 0)

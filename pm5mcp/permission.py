@@ -13,9 +13,11 @@ from pydantic import BaseModel, Field
 from . import audit
 from .redact import redact
 
+TICK = "Yes, I want to do this"
+
 
 class Confirmation(BaseModel):
-    confirm: bool = Field(default=False, title="Yes, I want to do this")
+    confirm: bool = Field(default=False, title=TICK)
 
 
 Permission = ElicitationResult[Confirmation]
@@ -32,6 +34,13 @@ def ask(action: str, consequences: str) -> Question:
 def require(permission: Permission, action: str) -> None:
     if isinstance(permission, AcceptedElicitation) and permission.data.confirm:
         return
+    unticked = isinstance(permission, AcceptedElicitation)
     action, _ = redact(action)
-    audit.record(action="rejected", what=action)
-    raise ToolError(f"The user has not confirmed `{action}`: nothing was done")
+    audit.record(action="rejected", what=action, unticked=unticked)
+    why = ""
+    if unticked:
+        why = (
+            f'. They accepted without ticking "{TICK}", which counts as a no:'
+            " if they meant yes, they have to tick it before accepting"
+        )
+    raise ToolError(f"The user has not confirmed `{action}`: nothing was done{why}")
