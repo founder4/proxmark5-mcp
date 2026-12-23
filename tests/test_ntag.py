@@ -45,21 +45,26 @@ class Tag:
     def __init__(self, **changes):
         self.pages = dict.fromkeys(range(45), "00000000") | {CFG0: "000000FF", PWD: FACTORY_PWD}
         self.refuses = changes.get("refuses", ())
+        self.maker = changes.get("maker", "00 04")
         self.commands = []
 
     def run(self, command, limit_s):
         self.commands.append(command)
-        text, code = self._answer(command)
+        page = re.search(r" -b (\d+)", command)
+        if self.maker != "00 04" and page and int(page[1]) > 41 and "--force" not in command:
+            text, code = "[!] block number to large. Max block is 41/0x29", -2
+        else:
+            text, code = self._answer(command)
         return Result(command, text, code=code, seconds=0.1)
 
     def _answer(self, command):
         if command == ntag.GET_VERSION_COMMAND:
-            return "[+] 00 04 04 02 01 00 0F 03 [ AA BB ]", 0
+            return f"[+] {self.maker} 04 02 01 00 0F 03 [ AA BB ]", 0
         if sent := re.fullmatch(r"hf 14a raw -sc 1B(\w{8})", command):
             pack = bytes.fromhex(self.pages[PACK][:4]).hex(" ").upper()
             return (f"[+] {pack} [ AA BB ]" if sent[1] == self.pages[PWD] else "[+] 00"), 0
         action, page, data, key = re.fullmatch(
-            r"hf mfu (\w+) -b (\d+)(?: -d (\w+))?(?: -k (\w+))?", command
+            r"hf mfu (\w+) -b (\d+)(?: -d (\w+))?(?: --force)?(?: -k (\w+))?", command
         ).groups()
         page = int(page)
         if key and key != self.pages[PWD]:
@@ -90,6 +95,13 @@ def test_protecting_a_tag_writes_the_password_before_turning_it_on(write):
     assert all(page["verified"] for page in result["pages"])
     assert {page: tag.pages[page] for page in new} == new
     assert "51243648" not in json.dumps(result)
+
+
+def test_protecting_a_tag_from_another_maker(write):
+    """The client does not know how many pages it has, and refuses the ones of the password."""
+    tag = Tag(maker="0F FF")
+    assert write(tag, {CFG0: "04000004", PWD: "51243648", PACK: "9A7E0000"})["ok"]
+    assert (tag.pages[CFG0], tag.pages[PWD]) == ("04000004", "51243648")
 
 
 def test_changing_the_password_of_a_protected_tag(write):

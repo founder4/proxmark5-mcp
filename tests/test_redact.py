@@ -178,3 +178,15 @@ def test_the_log_keeps_no_data_of_delicate_commands(command):
 def test_the_log_keeps_the_data_of_the_rest():
     command = "hf mfu wrbl -b 6 -d 01020304"
     assert redact_command(command, hide_data=False) == command
+
+
+@pytest.mark.parametrize(
+    ("version", "hidden"), [("0F FF 04 02 01 00 0F 03", True), ("00 00 00 00 00 00 00 00", False)]
+)
+def test_the_password_that_the_client_puts_in_the_wrong_pages(version, hidden):
+    """It does so in the dump of a tag from another maker. An NTAG203 has 42 pages, and none."""
+    rows = "[=]  39/0x27 | 01 02 03 04 | ? | ....\n[=]  40/0x28 | 51 24 36 48 | ? | Q$6H\n"
+    header = f"[=] Version..... {version}\n[=] Max data page... 41 ( 168 bytes )\n"
+    text, _ = redact(header + rows + "[=]  41/0x29 | 9A 7E 00 FF | ? | ....")
+    assert "01 02 03 04" in text
+    assert ("51 24 36 48" not in text) == ("9A 7E" not in text) == ("Q$6H" not in text) == hidden

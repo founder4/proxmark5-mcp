@@ -20,6 +20,9 @@ PWD_AUTH = 0x1B
 WRITE = 0xA2
 GET_VERSION_COMMAND = "hf 14a raw -sc 60"
 NXP = 0x04
+# The client takes a tag from another maker for one with 42 pages, and refuses the rest. The tag
+# itself refuses those it does not have, and nothing is written unless it could be read before
+ANY_PAGE = "--force"
 LOCKS = 2  # the page with the static lock bits
 SECRET_NOTES = {
     True: "checked by authenticating, as it cannot be read",
@@ -72,7 +75,7 @@ def _read_version(engine: Engine) -> bytes | None:
 
 
 def read_page(engine: Engine, page: int, key: str = "") -> str | None:
-    reply = engine.run(_with_key(f"hf mfu rdbl -b {page}", key), 15).text
+    reply = engine.run(_with_key(f"hf mfu rdbl -b {page} {ANY_PAGE}", key), 15).text
     row = re.search(rf"^\[=\] 0*{page}/0x[0-9A-F]+ \| ((?:[0-9A-F]{{2}} ){{4}})", reply, re.M)
     return row.group(1).replace(" ", "") if row else None
 
@@ -132,7 +135,7 @@ def write_pages(
     results: list[dict[str, Any]] = []
     for page in order:
         data = new_data[page]
-        written = engine.run(_with_key(f"hf mfu wrbl -b {page} -d {data}", key), 15)
+        written = engine.run(_with_key(f"hf mfu wrbl -b {page} -d {data} {ANY_PAGE}", key), 15)
         if page in secrets:
             pack = data[:4]
             if page == password_page:

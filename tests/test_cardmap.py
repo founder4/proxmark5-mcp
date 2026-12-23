@@ -150,6 +150,16 @@ def test_a_partial_ntag(tmp_path):
     assert rows(drawn)["8"][2] == "?"
 
 
+def test_the_pages_that_the_client_spoils_are_not_taken_for_good(tmp_path):
+    """From a tag of another maker it reads 42 pages, and puts password and PACK in the last two."""
+    path = ntag(tmp_path / "a.bin", pages=42, p40="51243648", p41="9A7E0008")
+    drawn = draw(path, show_keys=True)
+    assert drawn["card"] == "NTAG213"
+    assert drawn["pages"] == {"total": 45, "read": 40, "missing": 5}
+    assert rows(drawn)["40"][0] == rows(drawn)["41"][0] == "?? ?? ?? ??"
+    assert "51 24 36 48" not in drawn["table"]
+
+
 def test_the_password_is_hidden_unless_asked_for(tmp_path):
     path = ntag(tmp_path / "a.bin", p43="01020304", p44="AABB0000")
     assert rows(draw(path))["43"][0] == "** ** ** **"

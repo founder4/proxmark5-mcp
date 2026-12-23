@@ -166,11 +166,12 @@ class FakeEngine:
 
     task = None
 
-    def __init__(self, *versions, output="", code=0, saves=True):
+    def __init__(self, *versions, output="", code=0, saves=True, content=b""):
         self.versions = list(versions)
         self.output = output
         self.code = code
         self.saves = saves
+        self.content = content
         self.written = {}
 
     def run(self, command, *_, **__):
@@ -190,7 +191,7 @@ class FakeEngine:
         if write := re.match(r"hf mfu wrbl -b (\d+) -d (\w+)", command):
             self.written[int(write[1])] = write[2]
         if self.saves and (dump := re.search(r' dump .*-f "(.+?)"', command)):
-            Path(dump[1] + ".bin").touch()
+            Path(dump[1] + ".bin").write_bytes(self.content)
         return self.output
 
 
@@ -247,6 +248,18 @@ async def test_a_failed_dump_does_not_claim_the_files_of_another(monkeypatch, tm
     async with Client(app.mcp) as client:
         dump = data(await client.call_tool("pm5_dump", {"kind": "ntag", "name": "card"}))
     assert (dump["saved"], dump["complete"], dump["files"]) == (False, False, [])
+
+
+@pytest.mark.usefixtures("private_folders")
+@pytest.mark.parametrize(("pages", "complete"), [(42, False), (45, True)])
+async def test_a_dump_that_the_client_spoils_is_not_complete(monkeypatch, pages, complete):
+    content = bytes.fromhex("0FFF040201000F03") + bytes(48 + 4 * pages)
+    monkeypatch.setattr(cards, "engine", FakeEngine(content=content))
+    async with Client(app.mcp) as client:
+        dump = data(await client.call_tool("pm5_dump", {"kind": "ntag", "name": "clone"}))
+    assert dump["saved"]
+    assert dump["complete"] == complete
+    assert ("pages [40, 41]" in dump.get("warning", "")) != complete
 
 
 class Busy:

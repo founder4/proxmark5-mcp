@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Collection
 
-from .cardmap import BLOCK, KEY, LAYOUTS, Access
+from .cardmap import BLOCK, KEY, LAYOUTS, Access, overwritten_pages
 
 MASK = "[hidden]"
 
@@ -56,6 +56,7 @@ BLOCK_ROW = re.compile(
     r"(?P<start>^\[=\][\s\d|]*?\b(?P<block>\d+) \| )(?P<data>(?:[0-9A-Fa-f]{2} ){16})\|.*"
 )
 # NTAG and Ultralight dumps: the header says which page is the last, and so which ones hold secrets
+VERSION = re.compile(r"^\[=\] Version\.+ (?P<version>[0-9A-F]{2}(?: [0-9A-F]{2}){7})")
 LAST_PAGE = re.compile(r"Max data page\.+ (?P<page>\d+)\b")
 # [=]  43/0x2B | 51 24 36 48 | ? | Q$6H
 PAGE_ROW = re.compile(
@@ -105,12 +106,15 @@ class _Reader:
         self.total = 0
         self._written_secrets = written_secrets
         self._secret_pages: set[int] = set()
+        self._version = b""
         self._pack_comes_next = False
         self._in_t55xx = self._t55xx_has_password = False
 
     def mask(self, line: str) -> str:
+        if shown := VERSION.search(line):
+            self._version = bytes.fromhex(shown["version"])
         if last := LAST_PAGE.search(line):
-            self._secret_pages = _secret_pages(int(last["page"]))
+            self._secret_pages = _secret_pages(int(last["page"]) + 1, self._version)
         line = self._mask_rows(line)
         for pattern in self._patterns(line):
             line, count = pattern.subn(_mask, line)
@@ -152,9 +156,11 @@ class _Reader:
         return f"{row['start']}{MASK} | {MASK}"
 
 
-def _secret_pages(last: int) -> set[int]:
-    """The pages with the password and the PACK, or the key, of a dump whose last page is that."""
-    return {page for layout in LAYOUTS if layout.pages == last + 1 for page in layout.secrets}
+def _secret_pages(count: int, version: bytes) -> set[int]:
+    """The pages with the password and the PACK, or the key, of a dump with that many pages."""
+    if overwritten := overwritten_pages(count, version):
+        return overwritten
+    return {page for layout in LAYOUTS if layout.pages == count for page in layout.secrets}
 
 
 def _mask_trailer(match: re.Match[str]) -> str:

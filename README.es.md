@@ -62,6 +62,8 @@ Es una red contra errores, no una garantía: el riesgo se decide con reglas, y a
   queda en `logs/`. Lo demás se para con `pm5_task`.
 - Para proteger una NTAG, da a `pm5_write_ntag` la contraseña, el PACK y la configuración a la vez: los escribe en un orden
   seguro. Los dos primeros no se pueden leer, así que los comprueba autenticándose.
+- El cliente no conoce los clones de NTAG de otros fabricantes: `pm5_dump` no puede guardar sus últimas páginas, y lo avisa
+  en `warning`. `pm5_write_ntag` sí llega a ellas.
 - Al compilar otra versión se parte de cero: si falla, no hay cliente hasta que una compilación termine bien.
 - Si otro programa tiene abierto el puerto, espera hasta 12 s y, si no lo suelta, dice cuál es.
 - Las claves se ocultan en las respuestas **por patrones**: cubre los formatos conocidos, no todos. Si quieres verlas,
@@ -73,7 +75,8 @@ Es una red contra errores, no una garantía: el riesgo se decide con reglas, y a
 
 ## Estado
 Probado con una Proxmark5 con módulo de batería en macOS. En Linux pasan las pruebas sin aparato; con aparato no se ha
-probado. Con tarjetas reales solo se ha probado a leer una NTAG213 y una MIFARE Classic EV1. Sin probar todavía: flashear cualquier parte con estas herramientas, recuperación por DFU, proteger con contraseña una
-etiqueta real y Bluetooth.
+probado. Con tarjetas reales se ha probado a leer una NTAG213 y una MIFARE Classic EV1, y a poner, cambiar y quitar la
+contraseña de un clon de NTAG213. Sin probar todavía: flashear cualquier parte con estas herramientas, recuperación por
+DFU y Bluetooth.
 
 El funcionamiento interno y cómo colaborar están en la [guía en inglés](README.md). Licencia: GPL-3.0-or-later.

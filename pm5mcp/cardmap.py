@@ -97,7 +97,7 @@ def _from_json(content: dict[str, Any]) -> Memory:
     data = b"".join(bytes.fromhex(block) for _, block in blocks)
     if kind.startswith("mfc"):
         return _classic_memory(data)
-    return Memory(_split(data, PAGE), version=bytes.fromhex(content["Card"].get("Version", "")))
+    return _mfu_memory(data, bytes.fromhex(content["Card"].get("Version", "")))
 
 
 def _from_binary(data: bytes) -> Memory:
@@ -107,8 +107,15 @@ def _from_binary(data: bytes) -> Memory:
     if size in KEY_FILE_SIZES:
         return _key_file(data)
     if size > MFU_HEADER and size % PAGE == 0:
-        return Memory(_split(data[MFU_HEADER:], PAGE), version=data[:8])
+        return _mfu_memory(data[MFU_HEADER:], data[:8])
     raise PM5Error("That file is not a known dump", f"it draws {SUPPORTED}")
+
+
+def _mfu_memory(data: bytes, version: bytes) -> Memory:
+    units = _split(data, PAGE)
+    for page in overwritten_pages(len(units), version):
+        units[page] = [None] * PAGE
+    return Memory(units, version=version)
 
 
 def _split(data: bytes, size: int) -> list[Bytes]:
@@ -356,6 +363,7 @@ ASSUMED = (
     "The file does not say the model. It is taken for an Ultralight C, the only one of these that "
     "can be read in part and does not give its version"
 )
+PAGES_OF_UNKNOWN = 42
 STATIC_NOTES = {0: "UID", 1: "UID", 2: "static locks", 3: "capability container"}
 
 
@@ -465,6 +473,17 @@ def layout_of(version: bytes) -> Layout | None:
     """The model that gives that answer to GET_VERSION."""
     pages = PAGES_BY_STORAGE.get(version[6]) if len(version) == 8 else None
     return next((layout for layout in LAYOUTS if layout.pages == pages), None)
+
+
+def overwritten_pages(read: int, version: bytes) -> set[int]:
+    """Those that the client spoils in the dump of a tag from a maker it does not know.
+
+    It only reads its first 42 pages, and writes the password and the PACK over the last two.
+    """
+    layout = layout_of(version)
+    if layout and read == PAGES_OF_UNKNOWN < layout.pages:
+        return {read - 2, read - 1}
+    return set()
 
 
 def _layout(memory: Memory) -> tuple[Layout, bool]:

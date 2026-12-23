@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+from pathlib import Path
 from typing import Annotated, Any, Literal, NamedTuple
 
 from mcp.server.mcpserver import Resolve
@@ -95,12 +96,29 @@ async def pm5_dump(
     # new_capture made sure that there were none with this name
     files = sorted(str(file) for file in path.parent.glob(path.name + ".*"))
     ended_well = not result.code and not result.interrupted
-    return {
+    spoiled = _spoiled_pages(path.with_name(path.name + ".bin")) if kind == "ntag" else []
+    answer = {
         "saved": bool(files),
-        "complete": bool(files) and ended_well and not PARTIAL_DUMP.search(result.text),
+        "complete": bool(files)
+        and ended_well
+        and not spoiled
+        and not PARTIAL_DUMP.search(result.text),
         "files": files,
         "code": result.code,
-    } | present(result.text, show_keys=show_keys)
+    }
+    if spoiled:
+        answer["warning"] = (
+            f"The client does not know the maker of this tag: it did not read its last pages, and "
+            f"pages {spoiled} of the file are wrong. Do not restore them: read them, and the ones "
+            f"that follow, with `hf mfu rdbl -b <page> --force`"
+        )
+    return answer | present(result.text, show_keys=show_keys)
+
+
+def _spoiled_pages(path: Path) -> list[int]:
+    data = path.read_bytes() if path.is_file() else b""
+    pages = (len(data) - cardmap.MFU_HEADER) // cardmap.PAGE
+    return sorted(cardmap.overwritten_pages(pages, data[:8]))
 
 
 @tool(READS)

@@ -88,6 +88,8 @@ It is a safety net against mistakes, not a guarantee: the risk levels come from 
   answers nothing, but it is not frozen. The same goes for `lf em 4x50 brute`, `lf em 4x50 chk` and `lf hitag crack2`.
 - Give the button **one short press**. Holding it starts the standalone mode, and a double press switches it off.
 - `pm5_dump` says whether the dump is `complete`: with some blocks protected, the client saves what it could read.
+- The client does not know the NTAG clones of other makers: `pm5_dump` cannot save their last pages, and says so in
+  `warning`. `pm5_write_ntag` does reach them.
 - If another program has the port open, it waits up to 12 s and then says which one it is.
 - After updating the repository, `pm5_firmware(action="build")` builds from scratch, rebuilds the catalogue and lists new
   commands that are not classified yet. If that build fails, there is no client until one succeeds.
@@ -95,8 +97,8 @@ It is a safety net against mistakes, not a guarantee: the risk levels come from 
 
 ## Status
 Tested with a Proxmark5 with battery module on macOS. On Linux the tests that need no device pass; it has not been tried
-with one. With real cards, only reading an NTAG213 and a MIFARE Classic EV1 has been tried. Not tested yet: flashing any part through these tools, DFU recovery, protecting a real tag with a password, and
-Bluetooth.
+with one. With real cards: reading an NTAG213 and a MIFARE Classic EV1, and putting a password on an NTAG213 clone,
+changing it and taking it off. Not tested yet: flashing any part through these tools, DFU recovery and Bluetooth.
 
 ## Development
 ```bash
