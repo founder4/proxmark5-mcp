@@ -3,6 +3,9 @@ import pytest
 from pm5mcp import catalog, options, risk
 from pm5mcp.risk_rules import BLOCK_WRITES, BLOCKED, BY_NAME, OVERRIDES, VERBS
 
+# Commands that the client of 2026-12-22 does not have yet: it also has to pass these tests
+NEWER = {"emv complete", "emv extauth", "hf gp auth", "hf mf gdmload", "smart ccid"}
+
 pytestmark = pytest.mark.client
 
 
@@ -53,6 +56,9 @@ LEVELS = {
         "hf mf restore",
         "hf mf gdmsetcfg --cl2 on",  # it can seal the card: upstream PR #4172
         "hf mf wipe",
+        "hf mf cwipe",
+        "hf 15 wipe",
+        "lf t55xx wipe",
         "mem spiffs format",
         "lf t55xx restore -f x",
         "lf em 4x05 restore -f x",
@@ -158,7 +164,13 @@ def test_an_emulation_that_does_not_wait_is_explained():
 
 def test_there_are_no_rules_for_commands_that_do_not_exist():
     named = {name for commands in BY_NAME.values() for name in commands}
-    assert not (named | set(BLOCKED) | set(risk.RULES)) - set(catalog.load())
+    assert not (named | set(BLOCKED) | set(risk.RULES)) - set(catalog.load()) - NEWER
+
+
+def test_erasing_a_card_always_asks():
+    wipes = [c for name, c in catalog.load().items() if name.endswith("wipe")]
+    assert wipes
+    assert all(risk.risk_by_name(command).needs_confirmation for command in wipes)
 
 
 def test_no_verb_has_two_levels():

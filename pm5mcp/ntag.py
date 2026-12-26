@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from . import audit
 from .cardmap import Layout, layout_of
 from .errors import PM5Error
+from .files import open_private
 
 if TYPE_CHECKING:
     from .engine import Engine
@@ -128,8 +129,8 @@ def write_pages(
 
     before = read_pages(engine, sorted(new_data), key)
     known = {p: None if p in secrets and not int(data, 16) else data for p, data in before.items()}
-    backup.write_text(json.dumps(known, indent=1))
-    backup.chmod(0o600)
+    with open_private(backup, "w") as file:
+        json.dump(known, file, indent=1)
     audit.record(action="write_ntag", pages=sorted(new_data), backup=str(backup))
 
     results: list[dict[str, Any]] = []

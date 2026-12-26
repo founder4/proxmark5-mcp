@@ -3,13 +3,12 @@
 
 from __future__ import annotations
 
-import datetime as dt
-import os
 from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 
 from . import config
+from .files import open_private, timestamp
 from .redact import redact
 
 LONGEST_TEXT = 14_000  # characters
@@ -32,9 +31,7 @@ def present(
 
 
 def _save(text: str) -> Path:
-    config.LOGS.mkdir(parents=True, exist_ok=True)
-    path = config.LOGS / f"output_{dt.datetime.now():%Y-%m-%d_%H%M%S}.txt"
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "w") as file:
+    path = config.LOGS / f"output_{timestamp()}.txt"
+    with open_private(path, "w") as file:
         file.write(text)
     return path

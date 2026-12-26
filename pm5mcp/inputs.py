@@ -3,12 +3,12 @@
 
 from __future__ import annotations
 
-import datetime as dt
 import re
 from pathlib import Path
 
 from . import config
 from .errors import PM5Error
+from .files import timestamp
 
 
 def hex_bytes(text: str, size: int = 4) -> str:
@@ -43,7 +43,3 @@ def new_capture(name: str, folder: str, extension: str = "") -> Path:
     if path.exists() or any(parent.glob(name + ".*")):
         path = parent / f"{name}_{timestamp()}{extension}"
     return path
-
-
-def timestamp() -> str:
-    return f"{dt.datetime.now():%Y-%m-%d_%H%M%S}"

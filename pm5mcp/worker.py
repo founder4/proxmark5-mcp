@@ -40,7 +40,7 @@ def watch_parent(parent: int) -> None:
 def save_here(proxmark: "pm3.pm3") -> None:
     """Without this, files without a path go to the user's home. It lasts as long as the client.
 
-    One by one: given together, the client only takes the last of them.
+    One by one: before upstream PR #4201, the client only took the last of them.
     """
     for kind in ("def", "dump", "trace"):
         proxmark.console_stream(f'prefs set savepaths --{kind} "{Path.cwd()}"', lambda _: None)

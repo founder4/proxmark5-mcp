@@ -3,9 +3,10 @@ import re
 
 import pytest
 
-from pm5mcp import catalog, config, options
+from pm5mcp import catalog, config, firmware, ntag, options
 from pm5mcp.errors import InvalidCommandError, PM5Error
 from pm5mcp.risk import RULES
+from pm5mcp.tools import cards, sniffing
 
 pytestmark = pytest.mark.client
 
@@ -67,7 +68,7 @@ def test_a_client_built_again_is_asked_again(tmp_path, monkeypatch):
 
 
 def test_an_option_with_a_plus_sign():
-    accepted = options.accepted_options(catalog.load()["hf mf cload"].help)
+    accepted = options.accepted_options(catalog.load()["hf mf gload"].help)
     assert accepted["1k+"] == options.Option("1k+", takes_value=False)
 
 
@@ -84,3 +85,25 @@ def test_the_options_in_the_help_are_understood():
             odd.append(command.name)
     assert len(odd) <= 3
     assert not set(odd) & set(RULES)
+
+
+TOOL_COMMANDS = [
+    *(dump.command for dump in cards.DUMPS.values()),
+    *(command for emulation in cards.EMULATIONS.values() for command in emulation),
+    *(command for poll, info, _ in cards.POLLS for command in (poll, info)),
+    *(sniff.command for sniff in sniffing.SNIFFS.values()),
+    *(command for command, _ in firmware.UPGRADES.values()),
+    ntag.GET_VERSION_COMMAND,
+    f"hf mfu rdbl -b 4 {ntag.ANY_PAGE} -k 11223344",
+    f"hf mfu wrbl -b 4 -d 00000000 {ntag.ANY_PAGE} -k 11223344",
+    'trace save -f "x"',
+    'mem dump -f "x"',
+    "hw break",
+]
+
+
+@pytest.mark.parametrize("line", TOOL_COMMANDS)
+def test_the_client_has_what_the_tools_use(line):
+    """A new version of the client may rename a command or an option."""
+    command, args = catalog.resolve(line)
+    assert options.parse(command, args) is not None

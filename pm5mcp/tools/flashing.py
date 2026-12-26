@@ -100,7 +100,7 @@ async def pm5_flash(
     *,
     permission: Annotated[Permission, Resolve(_flash_permission)],
 ) -> dict[str, Any]:
-    """Writes the firmware that was built, and checks the result.
+    """Writes the firmware that was built, and checks the result. Experimental: tell the user.
 
     The user, who has to be next to it, confirms bootrom and module. It requires a valid backup,
     image and client of the same version and, for the module, 50 % battery.
@@ -142,7 +142,7 @@ async def pm5_dfu(
     *,
     permission: Annotated[Permission, Resolve(_dfu_permission)],
 ) -> dict[str, Any]:
-    """Last resort if the Proxmark does not boot: recovery over DFU.
+    """Last resort if the Proxmark does not boot: recovery over DFU. Experimental: tell the user.
 
     find: tells whether it is in DFU mode and how to enter it. recover: writes the recovery image
     that was built, or one of your own 1 MB backups if file is given.

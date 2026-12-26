@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 from collections.abc import Collection
 
-from .cardmap import BLOCK, KEY, LAYOUTS, Access, overwritten_pages
+from .cardmap import BLOCK, KEY, LAYOUTS, Access, is_trailer, overwritten_pages
 
 MASK = "[hidden]"
 
@@ -169,8 +169,7 @@ def _mask_trailer(match: re.Match[str]) -> str:
     data = bytes.fromhex(match["data"])
     # The data given to a command does not say its block, but the access bits give it away
     block = int(groups.get("block") or 3)
-    is_last = block % 4 == 3 if block < 128 else block % 16 == 15
-    if not is_last or not Access.of(list(data)):
+    if not is_trailer(block) or not Access.of(list(data)):
         return match[0]
     separator = " " if " " in match["data"] else ""
     access = (

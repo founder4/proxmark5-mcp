@@ -213,6 +213,11 @@ class Access(NamedTuple):
         return read, write
 
 
+def is_trailer(block: int) -> bool:
+    """The last block of each sector, with its keys. From block 128 on, sectors have 16 blocks."""
+    return block % 4 == 3 if block < 128 else block % 16 == 15
+
+
 def _sectors(count: int) -> list[range]:
     """Sectors of 4 blocks, and from block 128 on, of 16."""
     small = [range(i, i + 4) for i in range(0, min(count, 128), 4)]

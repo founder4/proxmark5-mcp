@@ -13,7 +13,8 @@ from mcp.server.mcpserver import Resolve
 from .. import audit, cardmap, ntag
 from ..app import CHANGES, READS, SAVES, engine, in_thread, tool
 from ..errors import PM5Error
-from ..inputs import existing_file, hex_bytes, new_capture, timestamp
+from ..files import timestamp
+from ..inputs import existing_file, hex_bytes, new_capture
 from ..output import present
 from ..permission import NOT_ASKED, Permission, Question, ask, require
 from ..redact import redact

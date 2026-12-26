@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Command catalogue, generated from the compiled client itself.
 
-`doc/commands.json` is not used: the upstream generator (`pm3_help2json.py`) loses the first command
-of every group, and a command missing from the catalogue would be a command without a risk level.
+`doc/commands.json` is not used: before upstream PR #4188 it lacked the first command of each group,
+and a command missing from the catalogue would be a command without a risk level.
 """
 
 from __future__ import annotations

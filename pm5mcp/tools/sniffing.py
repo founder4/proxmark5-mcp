@@ -11,7 +11,8 @@ from .. import traces
 from ..app import READS, SAVES, engine, in_thread, tool
 from ..engine import Task
 from ..errors import PM5Error
-from ..inputs import existing_file, hex_bytes, new_capture, timestamp
+from ..files import timestamp
+from ..inputs import existing_file, hex_bytes, new_capture
 from ..output import present
 from ..session import run_offline
 

@@ -3,7 +3,6 @@
 
 from __future__ import annotations
 
-import datetime as dt
 import re
 import subprocess
 from pathlib import Path
@@ -11,6 +10,7 @@ from typing import Any
 
 from . import config
 from .errors import NotAllowedError, PM5Error
+from .files import timestamp
 from .firmware import FLASH_SIZE, looks_like_firmware, run_to_the_end
 
 USB_ID = "2e3c:df11"
@@ -22,7 +22,12 @@ HOW_TO_ENTER = (
 
 def find() -> dict[str, Any]:
     listed = subprocess.run(
-        [_dfu_util(), "-l"], capture_output=True, text=True, errors="replace", check=False
+        [_dfu_util(), "-l"],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=10,
+        check=False,
     )
     found = re.findall(r"\[([0-9a-f]{4}:[0-9a-f]{4})\]", listed.stdout + listed.stderr)
     devices = sorted(set(found))
@@ -41,7 +46,7 @@ def check(image: Path) -> None:
 def recover(image: Path) -> dict[str, Any]:
     """Writes the whole internal flash, bootrom included."""
     check(image)
-    log = config.LOGS / f"dfu_{dt.datetime.now():%Y-%m-%d_%H%M%S}.txt"
+    log = config.LOGS / f"dfu_{timestamp()}.txt"
     write = ["-d", USB_ID, "-a", "0", "-s", "0x08000000:leave", "-D", str(image)]
     _, output = run_to_the_end([_dfu_util(), *write], log)
     if "File downloaded successfully" not in output:

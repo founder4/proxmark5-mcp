@@ -5,16 +5,13 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-import os
 from typing import Any
 
 from . import config
+from .files import open_private
 
 
 def record(**details: Any) -> None:
-    config.LOGS.mkdir(parents=True, exist_ok=True)
     entry = {"time": f"{dt.datetime.now():%Y-%m-%d %H:%M:%S}", **details}
-    # os.open so that the file is private from the very first moment
-    descriptor = os.open(config.AUDIT, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    with os.fdopen(descriptor, "a") as log:
+    with open_private(config.AUDIT, "a") as log:
         log.write(json.dumps(entry, ensure_ascii=False) + "\n")

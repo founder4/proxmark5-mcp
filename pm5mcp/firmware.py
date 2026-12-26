@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import config
 from .errors import NotAllowedError, PM5Error
+from .files import open_private, timestamp
 from .session import clean
 
 if TYPE_CHECKING:
@@ -72,7 +73,7 @@ def module_version() -> str | None:
 
 def back_up(engine: Engine) -> dict[str, Any]:
     """Reads the internal flash twice, to be sure, and the external memory once."""
-    folder = config.FIRMWARE / "backups" / _timestamp()
+    folder = config.FIRMWARE / "backups" / timestamp()
     folder.mkdir(parents=True, mode=0o700)
     with engine.exclusive("firmware backup") as port:
         first, second = (_dump_flash(port, folder / name) for name in ("first", "second"))
@@ -194,11 +195,10 @@ def _supports_module() -> bool:
 
 
 def _in_repo(*command: str) -> str:
-    search_path = os.pathsep.join([str(config.ROOT / ".venv/bin"), config.SEARCH_PATH])
     result = subprocess.run(
         command,
         cwd=config.REPO,
-        env={**os.environ, "PATH": search_path},
+        env={**os.environ, "PATH": config.SEARCH_PATH},
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -278,7 +278,7 @@ def _flash_images(engine: Engine, parts: list[str]) -> Path:
         args.append("--no-fpga")
     if not {"os", "module"} <= set(parts):
         args.append("--no-bwm")
-    log = config.LOGS / f"flash_{'_'.join(parts)}_{_timestamp()}.txt"
+    log = config.LOGS / f"flash_{'_'.join(parts)}_{timestamp()}.txt"
     with engine.exclusive("flashing") as port:
         output = _run_client(["--port", port, *args], log)
     if "All done" not in output:
@@ -289,7 +289,7 @@ def _flash_images(engine: Engine, parts: list[str]) -> Path:
 def _upgrade(engine: Engine, part: str) -> Path:
     """In a client of its own: the one of the session has a time limit, and dies with the server."""
     command, success = UPGRADES[part]
-    log = config.LOGS / f"flash_{part}_{_timestamp()}.txt"
+    log = config.LOGS / f"flash_{part}_{timestamp()}.txt"
     with engine.exclusive(f"flashing the {part}") as port:
         output = _run_client(["--incognito", "-p", port, "-c", command], log)
     if success not in output:
@@ -314,9 +314,7 @@ def run_to_the_end(command: list[str], log: Path) -> tuple[int, str]:
     That is why it writes straight to `log`. Through a pipe, the death of the server would kill it
     as soon as it printed another line (SIGPIPE). Returns its exit code and its output.
     """
-    log.parent.mkdir(parents=True, exist_ok=True)
-    descriptor = os.open(log, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(descriptor, "wb") as output:
+    with open_private(log, "wb") as output:
         result = subprocess.run(
             command,
             stdin=subprocess.DEVNULL,
@@ -340,7 +338,3 @@ def _write_checksums(folder: Path, files: Iterable[Path]) -> dict[str, str]:
 
 def _sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def _timestamp() -> str:
-    return f"{dt.datetime.now():%Y-%m-%d_%H%M%S}"

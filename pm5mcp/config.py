@@ -23,9 +23,6 @@ ROOT = _path("PM5MCP_ROOT") or (
 # Proxmark3 source tree, already built. Only needed for the firmware tools
 REPO = _path("PM5MCP_REPO") or ROOT / "repos" / "proxmark3"
 _built = REPO / "client" / "proxmark3"
-CLIENT = _path("PM5MCP_CLIENT") or (
-    _built if _built.exists() else Path(shutil.which("proxmark3") or _built)
-)
 
 CAPTURES = ROOT / "captures"
 FIRMWARE = ROOT / "firmware"
@@ -46,6 +43,9 @@ SEARCH_PATH = os.pathsep.join(
         "/usr/sbin",
         "/sbin",
     ]
+)
+CLIENT = _path("PM5MCP_CLIENT") or (
+    _built if _built.exists() else Path(shutil.which("proxmark3", path=SEARCH_PATH) or _built)
 )
 
 # Fixed port (e.g. "ble:Proxmark5"); empty = the only Proxmark connected over USB

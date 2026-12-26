@@ -12,6 +12,7 @@ from collections.abc import Container
 from dataclasses import dataclass
 from enum import StrEnum
 
+from .cardmap import is_trailer
 from .ntag import SYSTEM_PAGES
 
 
@@ -19,7 +20,7 @@ class Level(StrEnum):
     LOCAL = "local"  # does not touch the Proxmark
     READ = "read"  # reads the card or the device
     EMULATE = "emulate"  # emulates a card or relays signals
-    WRITE = "write"  # changes the card, the memory or the settings, but can be undone
+    WRITE = "write"  # can be written again, but what was there is lost
     IRREVERSIBLE = "irreversible"  # no way back, or it can leave the card useless
     BLOCKED = "blocked"  # has its own tool, or would break the session
 
@@ -42,6 +43,7 @@ BLOCKED = {
     "hf iclass sniff": "use pm5_sniff: only the button stops it",
     "mqtt send": "it sends data to an external server",
     "mqtt receive": "it connects to an external server",
+    "smart ccid": "the Proxmark would leave the server and become a card reader for the computer",
 }
 
 # Whole commands whose last word is misleading, with the reason to give if there is one
@@ -61,6 +63,9 @@ BY_NAME: dict[Level, dict[str, str]] = {
         "emv genac": "a transaction advances the counter of the bank card",
         "emv challenge": "it advances the state of the bank card",
         "emv intauth": "it advances the state of the bank card",
+        "emv extauth": "it advances the state of the bank card",
+        "emv complete": "it ends a transaction on the bank card",
+        "hf gp auth": "failed attempts can lock some cards for good",
         "hf mfu tamper": "it configures tamper detection, which is one-time",
         "hf mfu fmauth": "the client itself warns that it can damage the card",
         "lf t55xx bruteforce": "the client warns that it can ruin tags without a password",
@@ -79,6 +84,7 @@ BY_NAME: dict[Level, dict[str, str]] = {
         "hf mfu desbrute": "it writes trial keys to the tag",
         "hf mf restore": "it rewrites the keys and permissions of every sector",
         "hf mf gdmsetcfg": "a wrong configuration can seal the card for good",
+        "hf mf gdmload": "it also changes the configuration of the card",
         "hf mf gchpwd": "without the new password the card cannot be used again",
         "hf mf wipe": "it rewrites the keys and permissions of every sector",
         "hf mf ndefformat": "it changes the keys and permissions of the sectors",
@@ -186,12 +192,12 @@ VERBS = {
         slixprivacydisable slixeasenable slixeasdisable updkey updakey wrpwd unlock setpin erase
         deleteapp deletefile delete block unblock setmod makemfclicense createdelegateapp gdmsetsig
         purchase credit overdraft creditepurse incr crs createkeyfile authexternal changefs
-        createmfcmapping clearrecfile
+        createmfcmapping clearrecfile wipe cwipe gdmwipe
     """),
     Level.WRITE: _words("""
-        clone wrbl restore write wipe wrpg awrite writev2 writebinary writerecord cwrite writeafi
-        writedsfid encode ndefwrite ndefformat madwrite csetuid csetblk cwipe cload cformat gsetblk
-        gload gchpwd gdmsetblk gdmsetcfg gdmsethidblk gdmsetuid gdmwipe gen3blk gen3uid setuid
+        clone wrbl restore write wrpg awrite writev2 writebinary writerecord cwrite writeafi
+        writedsfid encode ndefwrite ndefformat madwrite csetuid csetblk cload cformat gsetblk
+        gload gchpwd gdmsetblk gdmsetcfg gdmsethidblk gdmsetuid gen3blk gen3uid setuid
         setconfig esetblk eload eclr ecfill encodehid amiibo create createfile createapp
         createvaluefile createrecordfile createdir value format modify append smart2nfc
         deviceconfig special config setmux dbg sethfthresh setlfdivisor powersave on off pairing
@@ -215,12 +221,12 @@ VERBS = {
         egetblk egetsc ekeyprn ggetblk einfo ta tia ping version readmem decay freq cmdread
         resetread wakeup trace p1detect detectreader who rd bits fetch credential pacs adf gdf roca
         pse gpo reg cc pcsc atr mad st25taread rx rxhex tree probecmdcompat madread madverify nuid
-        crc cksum desbrute
+        crc cksum desbrute analyze readerid session gdmgetsc gdmsave gdmview
     """),
     Level.LOCAL: _words("""
         help decode demod decrypt encrypt calc recover lookup keygen pwdgen crypto diversifykey
         unhash permutekey calcnewkey gdmparsecfg clonehelp crack2 autorecover cnonces etest vdesign
-        asn1 acl lfsr chksum dates foo units verifycert msleep rem print
+        asn1 acl lfsr chksum dates foo units verifycert msleep rem print action cvm diff keycheck
     """),
 }
 LEVEL_BY_VERB = {verb: level for level, verbs in VERBS.items() for verb in verbs}
@@ -247,12 +253,7 @@ class UserBlocks:
     blocks: Container[int]
 
 
-def _is_classic_trailer(block: int) -> bool:
-    """The last block of each MIFARE Classic sector. Past block 128 sectors have 16 blocks."""
-    return block % 4 == 3 if block < 128 else block % 16 == 15
-
-
-CLASSIC_USER_BLOCKS = frozenset(b for b in range(1, 256) if not _is_classic_trailer(b))
+CLASSIC_USER_BLOCKS = frozenset(b for b in range(1, 256) if not is_trailer(b))
 
 BLOCK_WRITES = {
     "hf 14b wrbl": UserBlocks("block", range(7, 128)),  # 0-4 are one-time, 5-6 counters
