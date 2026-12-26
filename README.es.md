@@ -1,82 +1,175 @@
 # pm5mcp
 
-Servidor MCP local para la **Proxmark5**, sobre el [cliente Iceman](https://github.com/RfidResearchGroup/proxmark3).
-Permite que un agente de IA identifique, lea, escuche, emule y escriba tarjetas, y cuide del firmware, mientras **tú**
-confirmas lo que no se puede deshacer. Las herramientas y sus respuestas están en inglés.
+[![CI](https://github.com/founder4/proxmark5-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/founder4/proxmark5-mcp/actions/workflows/ci.yml)
+
+**Usa una Proxmark5 hablando con tu agente de IA.** Es un servidor [MCP](https://modelcontextprotocol.io) local sobre el
+[cliente Iceman](https://github.com/RfidResearchGroup/proxmark3): el agente puede identificar, leer, escuchar, emular y
+escribir tarjetas RFID y NFC, y tiene que preguntarte antes de hacer algo que pueda estropear una tarjeta o el aparato.
 
 [English guide](README.md)
 
 > Úsalo solo con tarjetas y sistemas tuyos, o que tengas permiso para probar.
 
+## Cómo es
+> **Tú:** ¿Qué etiqueta es esta y qué contiene?
+
+El agente usa `pm5_identify`, `pm5_dump` y `pm5_map`, y te enseña toda la memoria (aquí, con datos inventados). Las
+herramientas y sus respuestas están en inglés; el agente te contesta en tu idioma.
+
+```
+page  | data        | locked | password | notes
+------+-------------+--------+----------+-------------------------------------
+0     | 04 11 22 BF | yes    | -        | UID
+1     | 33 44 55 66 | yes    | -        | UID
+2     | 44 48 00 00 | -      | -        | static locks
+3     | E1 10 12 00 | -      | -        | capability container
+4     | 03 10 D1 01 | -      | -        |
+5     | 0C 55 04 65 | -      | -        |
+6     | 78 61 6D 70 | -      | -        |
+7     | 6C 65 2E 63 | -      | -        |
+8     | 6F 6D FE 00 | -      | -        |
+9-15  | 00 00 00 00 | -      | -        | empty
+16-39 | 00 00 00 00 | -      | write    | empty
+40    | 00 00 00 00 | -      | write    | dynamic locks
+41    | 04 00 00 10 | -      | write    | configuration: password from page 16
+42    | 05 00 00 00 | -      | write    | access: 5 password attempts
+43    | ** ** ** ** | -      | write    | password
+44    | ** ** 00 00 | -      | write    | PACK
+```
+
+> **Agente:** Es una NTAG213 con un enlace a example.com. A partir de la página 16, para escribir hace falta contraseña.
+
+Otras cosas que puedes pedir:
+- «¿Tiene batería mi Proxmark? ¿Está actualizada?»
+- «Escucha mientras acerco la tarjeta al lector y dime qué páginas lee.»
+- «Escribe 01020304 en la página 6 y compruébalo.»
+- «¿Qué comandos hay para etiquetas T5577?»
+
+## Por qué no darle una terminal al agente y ya está
+- **Pregunta antes de hacer daño.** Cada uno de los más de 1.100 comandos del cliente tiene un nivel de riesgo, y la
+  pregunta te llega a ti, no al agente.
+- **Las claves no salen en el chat.** Se ocultan en las respuestas, salvo que las pidas. Los archivos guardados están
+  completos.
+- **Dice lo que no sabe.** El cliente rellena con ceros o `FF` lo que no ha podido leer; aquí aparece como pendiente o
+  dudoso.
+- **Comparte el aparato.** Suelta el puerto tras 20 segundos sin uso, así que puedes volver a tu cliente de siempre.
+
+## Instalar
+Necesitas:
+- Una **Proxmark5** con firmware Iceman, en **macOS o Linux**. Con modelos Proxmark3 no se ha probado, y las herramientas de
+  firmware son solo para la Proxmark5.
+- **Python 3.11** o posterior.
+- Un cliente MCP que admita *elicitation*, como Claude Code. Sin ella, se rechaza todo lo que necesite tu confirmación.
+
+**1. Compila el cliente de Proxmark3** con soporte de Python, siguiendo su guía para
+[la Proxmark5](https://github.com/RfidResearchGroup/proxmark3/blob/master/doc/md/PM5_Start_Here/Getting_Started_With_PM5.md).
+Para comprobarlo, esto tiene que decir `Python script support..... present`:
+```bash
+/ruta/a/proxmark3/client/proxmark3 -c "hw version"
+```
+
+**2. Instala el servidor:**
+```bash
+git clone https://github.com/founder4/proxmark5-mcp.git && cd proxmark5-mcp
+python3 -m venv .venv && .venv/bin/pip install .
+```
+
+**3. Añádelo a tu cliente MCP.** En Claude Code:
+```bash
+claude mcp add --scope user pm5 -e PM5MCP_REPO=/ruta/a/proxmark3 -- "$PWD/.venv/bin/python" -m pm5mcp.server
+```
+En otros, normalmente:
+```json
+{
+  "mcpServers": {
+    "pm5": {
+      "command": "/ruta/a/proxmark5-mcp/.venv/bin/python",
+      "args": ["-m", "pm5mcp.server"],
+      "env": { "PM5MCP_REPO": "/ruta/a/proxmark3" }
+    }
+  }
+}
+```
+
+**4. Conecta la Proxmark, encendida, y pregunta:** «¿Cuál es el estado de mi Proxmark?»
+
 ## Herramientas
 | Herramienta | Para qué |
 |---|---|
 | `pm5_status` | Versiones, batería, módulo, FPGA, avisos y antenas |
-| `pm5_commands` | Buscar entre los más de mil comandos del cliente, con ayuda y riesgo |
-| `pm5_run` | Ejecutar cualquiera de ellos, con límite de tiempo o en segundo plano |
-| `pm5_task` | Ver o parar lo que esté en marcha, en segundo plano o en una llamada que aún no ha vuelto |
-| `pm5_identify` · `pm5_dump` | Identificar una tarjeta y guardar su contenido en `captures/` |
-| `pm5_map` | Dibujar la memoria completa de una tarjeta guardada: qué se ha leído, qué falta, claves y permisos |
+| `pm5_identify` · `pm5_dump` | Identificar una tarjeta y guardar su contenido |
+| `pm5_map` | Dibujar la memoria de una tarjeta guardada: qué se ha leído, qué falta, claves y permisos |
 | `pm5_sniff` · `pm5_trace` | Escuchar lector ↔ tarjeta, guardar la traza y analizarla |
 | `pm5_write_ntag` | Escribir páginas NTAG, con copia previa y verificación |
 | `pm5_emulate` | Emular una tarjeta desde un volcado |
+| `pm5_commands` · `pm5_run` | Buscar entre los comandos del cliente, con su ayuda y su riesgo, y ejecutar cualquiera |
+| `pm5_task` | Ver o parar lo que esté en marcha |
 | `pm5_firmware` | Copiar, comparar y compilar el firmware |
-| `pm5_flash` · `pm5_dfu` | Flashear por partes y recuperar |
-| `pm5_prepare_re` | Preparar el firmware para ingeniería inversa con REA (Ghidra) |
-
-## Instalar
-Hace falta el cliente `proxmark3` **compilado** con soporte de Python, y Python 3.11 o posterior.
-```bash
-python3 -m venv .venv && .venv/bin/pip install .
-claude mcp add --scope user pm5 -- "$PWD/.venv/bin/python" -m pm5mcp.server
-```
-En otros clientes MCP, la orden es `.venv/bin/python -m pm5mcp.server` (stdio). El cliente debe admitir *elicitation*:
-si no, se rechaza todo lo que necesite confirmación.
-
-| Variable | Para qué | Por defecto |
-|---|---|---|
-| `PM5MCP_CLIENT` | Ejecutable `proxmark3` | El del código fuente, o el del `PATH` |
-| `PM5MCP_REPO` | Código fuente de Proxmark3 ya compilado; solo para el firmware | `repos/proxmark3` en la carpeta de trabajo |
-| `PM5MCP_ROOT` | Carpeta de trabajo: capturas, copias y registros | La que contiene `repos/proxmark3`, o `~/pm5mcp` |
-| `PM5MCP_PORT` | Puerto fijo | La única Proxmark por USB |
-| `PM5MCP_IDLE` | Segundos sin uso hasta soltar el puerto | 20 |
-| `PM5MCP_NO_USB` | Con valor `1`, trabaja como si no hubiera ninguna conectada | — |
+| `pm5_flash` · `pm5_dfu` | Flashear por partes y recuperar. **Experimental: aún sin probar con un aparato real** |
+| `pm5_prepare_re` | Preparar una copia del firmware para Ghidra, por ejemplo con [REA](https://github.com/morluto/rea) |
 
 ## Qué pide confirmación
-La pregunta la hace el cliente MCP al usuario; el agente no puede contestarla. Se pide para:
-- `bootrom`, `module` y recuperación por DFU;
-- datos de fábrica, bloqueos, claves, contadores y páginas de configuración (según la etiqueta que haya sobre la antena);
-- órdenes en crudo que no sean lecturas conocidas, scripts y comandos sin clasificar.
+| Pregunta | No pregunta |
+|---|---|
+| Borrar una tarjeta | Leer, escuchar y emular |
+| Bloqueos, claves, contadores y configuración | **Escrituras normales**: clonar en una etiqueta, escribir bloques de datos, cambiar el UID de una tarjeta mágica y restaurar algunos tipos de volcado |
+| Órdenes en crudo que no sean lecturas conocidas, scripts y comandos sin clasificar | Flashear `os` y `fpga` |
+| Flashear `bootrom` o `module`, y recuperar por DFU | |
 
-Bloqueados: `quit`, `exit`, `ws`, `mqtt` (envía datos fuera), y los que tienen su propia herramienta.
+**Las escrituras normales sustituyen lo que tuviera la tarjeta.** Solo `pm5_write_ntag` lo guarda antes: en las demás, pide
+primero un volcado.
+
+Bloqueados: `quit`, `exit`, `ws`, `mqtt` (envía datos fuera), `smart ccid`, y los que tienen su propia herramienta.
 
 Es una red contra errores, no una garantía: el riesgo se decide con reglas, y alguna puede estar mal.
 
+## Ajustes
+Son variables de entorno. Solo hace falta indicar dónde está el cliente:
+
+| Variable | Para qué | Por defecto |
+|---|---|---|
+| `PM5MCP_REPO` | Código fuente de Proxmark3 ya compilado | `repos/proxmark3` en la carpeta de trabajo |
+| `PM5MCP_CLIENT` | Ejecutable `proxmark3`, si no tienes el código fuente | El del código fuente, o el del `PATH` |
+| `PM5MCP_ROOT` | Carpeta de trabajo: `captures/`, `firmware/` y `logs/` | `~/pm5mcp` |
+| `PM5MCP_PORT` | Puerto fijo | La única Proxmark por USB |
+| `PM5MCP_IDLE` | Segundos sin uso hasta soltar el puerto | 20 |
+| `PM5MCP_CACHE` | Lista de comandos y bloqueos del puerto | `~/.cache/pm5mcp` |
+| `PM5MCP_NO_USB` | Con valor `1`, trabaja como si no hubiera ninguna conectada | — |
+
 ## A tener en cuenta
-- Las escuchas **ISO 15693 e iCLASS solo se paran con el botón**: mientras tanto la Proxmark no contesta a nada, pero no
-  está colgada. Lo mismo pasa con `lf em 4x50 brute`, `lf em 4x50 chk` y `lf hitag crack2`.
-- El botón, con **una sola pulsación corta**: si lo mantienes pulsado arranca el modo autónomo, y dos seguidas la apagan.
-- `pm5_dump` dice si el volcado está completo (`complete`): si hay bloques protegidos, el cliente guarda lo que ha podido
-  leer.
-- Los volcados y flasheos del firmware siguen hasta el final aunque se cierre el servidor, y no se pueden parar. Su salida
-  queda en `logs/`. Lo demás se para con `pm5_task`.
-- Para proteger una NTAG, da a `pm5_write_ntag` la contraseña, el PACK y la configuración a la vez: los escribe en un orden
-  seguro. Los dos primeros no se pueden leer, así que los comprueba autenticándose.
-- El cliente no conoce los clones de NTAG de otros fabricantes: `pm5_dump` no puede guardar sus últimas páginas, y lo avisa
-  en `warning`. `pm5_write_ntag` sí llega a ellas.
-- Al compilar otra versión se parte de cero: si falla, no hay cliente hasta que una compilación termine bien.
-- Si otro programa tiene abierto el puerto, espera hasta 12 s y, si no lo suelta, dice cuál es.
-- Las claves se ocultan en las respuestas **por patrones**: cubre los formatos conocidos, no todos. Si quieres verlas,
-  pídeselas al agente (`show_keys`).
-- El cliente rellena con ceros o `FF` lo que no ha podido leer. `pm5_map` lo marca como pendiente, o como dudoso si el
-  archivo no lo deja claro.
-- Los archivos sin ruta se guardan en `captures/`, no en tu carpeta personal. Tus preferencias del cliente no cambian.
-- `captures/`, `firmware/` y `logs/` pueden contener claves y datos únicos de tu aparato: no los publiques.
+- **`captures/`, `firmware/` y `logs/` pueden contener claves** y datos únicos de tu aparato: no los publiques.
+- **Las claves se ocultan por patrones**, que cubren los formatos conocidos, no todos.
+- **Las escuchas ISO 15693 e iCLASS solo se paran con el botón**, porque mientras tanto el firmware no mira el USB. Lo mismo
+  pasa con `lf em 4x50 brute`, `lf em 4x50 chk` y `lf hitag crack2`. Dale **una sola pulsación corta**: si lo mantienes
+  pulsado arranca el modo autónomo, y dos seguidas la apagan.
+- **Si la Proxmark se cuelga**, desenchufa todo lo que tenga conectado, mantén el botón más de 6 segundos y suelta. El firmware se puede colgar al
+  mezclar comandos `hf 14b`, `hf 14a` y FeliCa; el arreglo está propuesto en
+  [proxmark3#4224](https://github.com/RfidResearchGroup/proxmark3/pull/4224).
+- **Los clones de NTAG de otros fabricantes** no los conoce el cliente: `pm5_dump` no puede guardar sus últimas páginas, y lo
+  avisa en `warning`. `pm5_write_ntag` sí llega a ellas.
+- **Para proteger una NTAG**, da a `pm5_write_ntag` la contraseña, el PACK y la configuración a la vez: los escribe en un
+  orden seguro.
+- **Tras actualizar el código de Proxmark3**, `pm5_firmware(action="build")` compila desde cero. Si falla, no hay cliente
+  hasta que una compilación termine bien.
 
 ## Estado
-Probado con una Proxmark5 con módulo de batería en macOS. En Linux pasan las pruebas sin aparato; con aparato no se ha
-probado. Con tarjetas reales se ha probado a leer una NTAG213 y una MIFARE Classic EV1, y a poner, cambiar y quitar la
-contraseña de un clon de NTAG213. Sin probar todavía: flashear cualquier parte con estas herramientas, recuperación por
-DFU y Bluetooth.
+| | |
+|---|---|
+| **Probado con aparato** | Proxmark5 con módulo de batería, en macOS, con la versión de Proxmark3 del 22 de diciembre de 2026 (`2b427737a`) |
+| **Probado con tarjetas reales** | Leer una NTAG213 y una MIFARE Classic EV1; poner, cambiar y quitar la contraseña de un clon de NTAG213; emular una NTAG213 ante un Flipper Zero |
+| **Pruebas sin aparato** | Pasan en macOS y Linux, también con la versión de Proxmark3 del 26 de diciembre de 2026 (`6e3b6d9`) |
+| **Sin probar todavía** | Flashear, recuperar por DFU, Bluetooth, un aparato en Linux y los modelos Proxmark3 |
 
-El funcionamiento interno y cómo colaborar están en la [guía en inglés](README.md). Licencia: GPL-3.0-or-later.
+Los problemas y los resultados con otros aparatos o tarjetas son bienvenidos en las
+[incidencias](https://github.com/founder4/proxmark5-mcp/issues). Quita antes las claves y los UID.
+
+## Colaborar
+[CONTRIBUTING.md](CONTRIBUTING.md) (en inglés) explica cómo funciona por dentro y cómo ejecutar las pruebas. Lo que este
+proyecto encuentra en el cliente de Proxmark3 se propone al proyecto original:
+[#4188](https://github.com/RfidResearchGroup/proxmark3/pull/4188) y
+[#4201](https://github.com/RfidResearchGroup/proxmark3/pull/4201), fusionadas, y
+[#4224](https://github.com/RfidResearchGroup/proxmark3/pull/4224), en revisión.
+
+## Licencia
+[GPL-3.0-or-later](LICENSE), como el cliente de Proxmark3, dentro del cual se ejecuta parte de este servidor. No está
+afiliado al proyecto Proxmark.

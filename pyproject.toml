@@ -5,13 +5,14 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pm5mcp"
 version = "0.1.0"
-description = "Local MCP server for the Proxmark5 (Iceman client)"
+description = "MCP server for the Proxmark5: RFID and NFC work with an AI agent, with you in control"
 readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
+authors = [{ name = "founder4" }]
 requires-python = ">=3.11"
 dependencies = ["mcp>=2.4,<3"]
-keywords = ["mcp", "proxmark", "proxmark5", "rfid", "nfc"]
+keywords = ["mcp", "proxmark", "proxmark5", "iceman", "rfid", "nfc"]
 classifiers = [
     "Environment :: Console",
     "Operating System :: MacOS",
@@ -19,9 +20,13 @@ classifiers = [
     "Topic :: Security",
 ]
 
+[project.urls]
+Repository = "https://github.com/founder4/proxmark5-mcp"
+Issues = "https://github.com/founder4/proxmark5-mcp/issues"
+
 [project.optional-dependencies]
 test = ["pytest"]
-dev = ["pytest", "ruff", "mypy"]
+dev = ["pytest", "pytest-xdist", "ruff", "mypy"]
 
 [project.scripts]
 pm5mcp = "pm5mcp.server:main"

@@ -1,114 +1,171 @@
 # pm5mcp
 
-A local MCP server for the **Proxmark5**, built on the [Iceman client](https://github.com/RfidResearchGroup/proxmark3).
-It lets an AI agent identify, read, sniff, emulate and write cards, and look after the firmware, while **you** confirm
-anything that cannot be undone.
+[![CI](https://github.com/founder4/proxmark5-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/founder4/proxmark5-mcp/actions/workflows/ci.yml)
+
+**Use a Proxmark5 by talking to your AI agent.** A local [MCP](https://modelcontextprotocol.io) server on top of the
+[Iceman client](https://github.com/RfidResearchGroup/proxmark3): the agent can identify, read, sniff, emulate and write
+RFID and NFC cards, and it has to ask you before doing what could ruin a card or the device.
 
 [Guía en español](README.es.md)
 
 > Use it only with cards and systems that are yours or that you are authorised to test.
 
+## What it looks like
+> **You:** What is this tag, and what does it hold?
+
+The agent runs `pm5_identify`, `pm5_dump` and `pm5_map`, and shows you the whole memory (made-up data here):
+
+```
+page  | data        | locked | password | notes
+------+-------------+--------+----------+-------------------------------------
+0     | 04 11 22 BF | yes    | -        | UID
+1     | 33 44 55 66 | yes    | -        | UID
+2     | 44 48 00 00 | -      | -        | static locks
+3     | E1 10 12 00 | -      | -        | capability container
+4     | 03 10 D1 01 | -      | -        |
+5     | 0C 55 04 65 | -      | -        |
+6     | 78 61 6D 70 | -      | -        |
+7     | 6C 65 2E 63 | -      | -        |
+8     | 6F 6D FE 00 | -      | -        |
+9-15  | 00 00 00 00 | -      | -        | empty
+16-39 | 00 00 00 00 | -      | write    | empty
+40    | 00 00 00 00 | -      | write    | dynamic locks
+41    | 04 00 00 10 | -      | write    | configuration: password from page 16
+42    | 05 00 00 00 | -      | write    | access: 5 password attempts
+43    | ** ** ** ** | -      | write    | password
+44    | ** ** 00 00 | -      | write    | PACK
+```
+
+> **Agent:** It is an NTAG213 with a link to example.com. From page 16 on, writing takes a password.
+
+Other things to ask for:
+- "Is my Proxmark charged and up to date?"
+- "Listen while I hold the card to the reader, and tell me which pages it reads."
+- "Write 01020304 to page 6 and check it."
+- "Which commands are there for T5577 tags?"
+
+## Why not just give the agent a terminal
+- **It asks before doing harm.** Each of the client's 1,100+ commands has a risk level, and the question goes to you, not
+  to the agent.
+- **Keys stay out of the chat.** They are hidden in the answers unless you ask for them. The saved files are complete.
+- **It says what it does not know.** The client fills what it could not read with zeros or `FF`; here it is marked as
+  missing or doubtful.
+- **It shares the device.** The port is released after 20 seconds without use, so you can go back to your usual client.
+
+## Install
+You need:
+- A **Proxmark5** with Iceman firmware, on **macOS or Linux**. Proxmark3 models have not been tried, and the firmware
+  tools are only for the Proxmark5.
+- **Python 3.11** or later.
+- An MCP client that supports *elicitation*, such as Claude Code. Without it, whatever needs your confirmation is refused.
+
+**1. Build the Proxmark3 client** with Python support, following its guide for
+[the Proxmark5](https://github.com/RfidResearchGroup/proxmark3/blob/master/doc/md/PM5_Start_Here/Getting_Started_With_PM5.md).
+To check it, this has to say `Python script support..... present`:
+```bash
+/path/to/proxmark3/client/proxmark3 -c "hw version"
+```
+
+**2. Install the server:**
+```bash
+git clone https://github.com/founder4/proxmark5-mcp.git && cd proxmark5-mcp
+python3 -m venv .venv && .venv/bin/pip install .
+```
+
+**3. Add it to your MCP client.** In Claude Code:
+```bash
+claude mcp add --scope user pm5 -e PM5MCP_REPO=/path/to/proxmark3 -- "$PWD/.venv/bin/python" -m pm5mcp.server
+```
+In others, usually:
+```json
+{
+  "mcpServers": {
+    "pm5": {
+      "command": "/path/to/proxmark5-mcp/.venv/bin/python",
+      "args": ["-m", "pm5mcp.server"],
+      "env": { "PM5MCP_REPO": "/path/to/proxmark3" }
+    }
+  }
+}
+```
+
+**4. Connect the Proxmark, switched on, and ask:** "What is the status of my Proxmark?"
+
 ## Tools
 | Tool | What for |
 |---|---|
 | `pm5_status` | Versions, battery, module, FPGA, warnings and antennas |
-| `pm5_commands` | Search the client's 1,000+ commands, with their help and risk |
-| `pm5_run` | Run any of them, with a time limit or in the background |
-| `pm5_task` | Check or stop what is running, in the background or in a call that has not returned |
-| `pm5_identify` · `pm5_dump` | Identify a card and save its content in `captures/` |
-| `pm5_map` | Draw the whole memory of a saved card: what was read, what is missing, keys and permissions |
+| `pm5_identify` · `pm5_dump` | Identify a card and save its content |
+| `pm5_map` | Draw the memory of a saved card: what was read, what is missing, keys and permissions |
 | `pm5_sniff` · `pm5_trace` | Listen to reader ↔ card, save the trace and analyse it |
 | `pm5_write_ntag` | Write NTAG pages, with a backup first and verification after |
 | `pm5_emulate` | Emulate a card from a dump |
+| `pm5_commands` · `pm5_run` | Search the client's commands, with their help and risk, and run any of them |
+| `pm5_task` | Check or stop what is running |
 | `pm5_firmware` | Back up, compare and build the firmware |
-| `pm5_flash` · `pm5_dfu` | Flash by parts, and recover |
-| `pm5_prepare_re` | Prepare the firmware for reverse engineering with REA (Ghidra) |
-
-## Install
-You need a **built** `proxmark3` client with Python support, and Python 3.11 or later.
-```bash
-python3 -m venv .venv && .venv/bin/pip install .
-claude mcp add --scope user pm5 -- "$PWD/.venv/bin/python" -m pm5mcp.server
-```
-For other MCP clients, the command is `.venv/bin/python -m pm5mcp.server` (stdio). The client has to support
-*elicitation*: without it, anything that needs confirmation is refused.
-
-| Variable | What for | Default |
-|---|---|---|
-| `PM5MCP_CLIENT` | `proxmark3` executable | The one in the source tree, or in `PATH` |
-| `PM5MCP_REPO` | Built Proxmark3 source tree; only for the firmware tools | `repos/proxmark3` in the workspace |
-| `PM5MCP_ROOT` | Workspace: captures, backups and logs | The folder holding `repos/proxmark3`, or `~/pm5mcp` |
-| `PM5MCP_PORT` | Fixed port | The only Proxmark over USB |
-| `PM5MCP_IDLE` | Seconds without use before the port is released | 20 |
-| `PM5MCP_NO_USB` | With value `1`, work as if none were connected | — |
+| `pm5_flash` · `pm5_dfu` | Flash by parts, and recover. **Experimental: not yet tried on a real device** |
+| `pm5_prepare_re` | Prepare a firmware backup for Ghidra, for example through [REA](https://github.com/morluto/rea) |
 
 ## What asks for confirmation
-The MCP client asks the user; the agent cannot answer. It is asked for:
-- `bootrom`, `module` and DFU recovery;
-- factory data, locks, keys, counters and configuration pages (depending on the tag that is on the antenna);
-- raw commands that are not known reads, scripts and unclassified commands.
+| It asks | It does not ask |
+|---|---|
+| Erasing a card | Reading, sniffing and emulating |
+| Locks, keys, counters and configuration | **Ordinary writes**: cloning to a tag, writing data blocks, changing the UID of a magic card, and restoring some kinds of dump |
+| Raw commands that are not known reads, scripts and unclassified commands | Flashing `os` and `fpga` |
+| Flashing `bootrom` or `module`, and DFU recovery | |
 
-Blocked: `quit`, `exit`, `ws`, `mqtt` (it sends data out), and those that have their own tool.
+**Ordinary writes replace what the card had.** Only `pm5_write_ntag` saves it first: for the rest, ask for a dump before.
+
+Blocked: `quit`, `exit`, `ws`, `mqtt` (it sends data out), `smart ccid`, and those that have their own tool.
 
 It is a safety net against mistakes, not a guarantee: the risk levels come from rules, and a wrong one is possible.
 
-## How it works
-| Part | What it does |
-|---|---|
-| `server.py`, `app.py`, `tools/` | The MCP server and its tools, by area: commands, cards, sniffing and firmware |
-| `engine.py`, `session.py`, `ports.py` | The only ones that open the Proxmark: one session, one command at a time |
-| `cardmap.py` | Draws the memory of a card from a dump, a key file or a Flipper file |
-| `worker.py` | Runs inside the client and passes the commands on |
-| `catalog.py`, `options.py` | Which commands exist, and what their arguments ask for |
-| `risk.py`, `risk_rules.py` | How much harm a command can do: the logic, and the tables it uses |
-| `permission.py`, `redact.py`, `audit.py` | Asking the user, hiding keys, and keeping a record |
-| `firmware.py`, `dfu.py`, `elf.py`, `re_bridge.py` | Backup, build, flash, recovery and preparation for Ghidra |
+## Settings
+Environment variables, all optional except for telling it where the client is:
 
-- The session is released when idle, and a lock in `~/.cache/pm5mcp/` keeps two servers apart. If the server dies, the
-  client closes by itself, unless it is flashing.
-- The command list comes from the client itself and is rebuilt if the client changes. It does not use
-  `doc/commands.json`, which misses the first command of each group.
-- Commands need their exact name, because the client accepts abbreviations. Arguments are parsed as the client does
-  (`--loa` works as `--load`), and in commands with rules, what is not understood asks for confirmation.
-- Dumping and flashing write their output to `logs/` and go on to the end even if the server dies. They cannot be stopped.
-- `pm5_write_ntag` writes the password and the PACK before what turns them on, and the locks last. As the tag never
-  shows those two, it checks them by authenticating.
-- Writing a block is checked against the blocks that only hold user data on that card. Any other block asks.
-- Local commands and trace analysis work without the Proxmark connected.
-- Sniffs are saved as soon as they end, in `captures/unsorted/`; when collected they move to their folder.
-- Keys are hidden in the answers **by patterns**: it covers the known formats, not all of them. The files in
-  `captures/` are complete. If you want to see the keys, ask the agent for them (`show_keys`).
-- The client fills what it could not read with zeros or `FF`. `pm5_map` marks it as missing, or as doubtful when the
-  file does not make it clear.
-- Files saved without a path go to `captures/`, not to your home folder. Your client preferences are not changed.
-- `logs/pm5mcp.jsonl` records what changes something, without keys.
+| Variable | What for | Default |
+|---|---|---|
+| `PM5MCP_REPO` | Built Proxmark3 source tree | `repos/proxmark3` in the workspace |
+| `PM5MCP_CLIENT` | `proxmark3` executable, if you do not have the source tree | The one in the source tree, or in `PATH` |
+| `PM5MCP_ROOT` | Workspace: `captures/`, `firmware/` and `logs/` | `~/pm5mcp` |
+| `PM5MCP_PORT` | Fixed port | The only Proxmark over USB |
+| `PM5MCP_IDLE` | Seconds without use before the port is released | 20 |
+| `PM5MCP_CACHE` | Command list and port locks | `~/.cache/pm5mcp` |
+| `PM5MCP_NO_USB` | With value `1`, work as if none were connected | — |
 
 ## Good to know
-- **ISO 15693 and iCLASS sniffs only stop with the button**: the firmware does not look at USB. Meanwhile the Proxmark
-  answers nothing, but it is not frozen. The same goes for `lf em 4x50 brute`, `lf em 4x50 chk` and `lf hitag crack2`.
-- Give the button **one short press**. Holding it starts the standalone mode, and a double press switches it off.
-- `pm5_dump` says whether the dump is `complete`: with some blocks protected, the client saves what it could read.
-- The client does not know the NTAG clones of other makers: `pm5_dump` cannot save their last pages, and says so in
+- **`captures/`, `firmware/` and `logs/` can hold keys** and data unique to your device: do not publish them.
+- **Keys are hidden by patterns**, which cover the known formats, not all of them.
+- **ISO 15693 and iCLASS sniffs only stop with the button**, as the firmware does not look at USB meanwhile. The same goes
+  for `lf em 4x50 brute`, `lf em 4x50 chk` and `lf hitag crack2`. Give it **one short press**: holding it starts the
+  standalone mode, and a double press switches it off.
+- **If the Proxmark hangs**, unplug everything from it, hold the button for more than 6 seconds and let go. The firmware can hang when
+  `hf 14b`, `hf 14a` and FeliCa commands are mixed; the fix is proposed in
+  [proxmark3#4224](https://github.com/RfidResearchGroup/proxmark3/pull/4224).
+- **NTAG clones of other makers** are not known to the client: `pm5_dump` cannot save their last pages, and says so in
   `warning`. `pm5_write_ntag` does reach them.
-- If another program has the port open, it waits up to 12 s and then says which one it is.
-- After updating the repository, `pm5_firmware(action="build")` builds from scratch, rebuilds the catalogue and lists new
-  commands that are not classified yet. If that build fails, there is no client until one succeeds.
-- `captures/`, `firmware/` and `logs/` can hold keys and data unique to your device: do not publish them.
+- **To protect an NTAG**, give `pm5_write_ntag` the password, the PACK and the configuration together: it writes them in a
+  safe order.
+- **After updating the Proxmark3 source**, `pm5_firmware(action="build")` builds from scratch. If it fails, there is no
+  client until a build succeeds.
 
 ## Status
-Tested with a Proxmark5 with battery module on macOS. On Linux the tests that need no device pass; it has not been tried
-with one. With real cards: reading an NTAG213 and a MIFARE Classic EV1, and putting a password on an NTAG213 clone,
-changing it and taking it off. Not tested yet: flashing any part through these tools, DFU recovery and Bluetooth.
+| | |
+|---|---|
+| **Tried with a device** | Proxmark5 with battery module, on macOS, with the Proxmark3 version of 22 December 2026 (`2b427737a`) |
+| **Tried with real cards** | Reading an NTAG213 and a MIFARE Classic EV1; putting, changing and removing the password of an NTAG213 clone; emulating an NTAG213 for a Flipper Zero |
+| **Tests without a device** | They pass on macOS and Linux, also with the Proxmark3 version of 26 December 2026 (`6e3b6d9`) |
+| **Not tried yet** | Flashing, DFU recovery, Bluetooth, a device on Linux, and Proxmark3 models |
 
-## Development
-```bash
-.venv/bin/pip install -e '.[dev]'
-.venv/bin/ruff format && .venv/bin/ruff check && .venv/bin/mypy
-.venv/bin/pytest              # no device; what needs the built client or source tree is skipped without it
-.venv/bin/pytest -m hardware  # with the Proxmark connected and no cards on it
-```
-To change how a command is classified, edit `risk_rules.py`: a table entry is usually enough. If in doubt, let it ask.
+Problems and results with other devices or cards are welcome in the
+[issues](https://github.com/founder4/proxmark5-mcp/issues). Remove keys and UIDs first.
+
+## Contributing
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how it works inside and how to run the tests. What this project has found in
+the Proxmark3 client goes upstream: [#4188](https://github.com/RfidResearchGroup/proxmark3/pull/4188) and
+[#4201](https://github.com/RfidResearchGroup/proxmark3/pull/4201), merged, and
+[#4224](https://github.com/RfidResearchGroup/proxmark3/pull/4224), in review.
 
 ## Licence
-GPL-3.0-or-later, like the Proxmark3 client, inside which part of this server runs. See [LICENSE](LICENSE).
-It is not affiliated with the Proxmark project.
+[GPL-3.0-or-later](LICENSE), like the Proxmark3 client, inside which part of this server runs. It is not affiliated with
+the Proxmark project.
