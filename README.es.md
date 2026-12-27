@@ -142,9 +142,10 @@ Son variables de entorno. Solo hace falta indicar dónde está el cliente:
 - **Las escuchas ISO 15693 e iCLASS solo se paran con el botón**, porque mientras tanto el firmware no mira el USB. Lo mismo
   pasa con `lf em 4x50 brute`, `lf em 4x50 chk` y `lf hitag crack2`. Dale **una sola pulsación corta**: si lo mantienes
   pulsado arranca el modo autónomo, y dos seguidas la apagan.
-- **Si la Proxmark se cuelga**, desenchufa todo lo que tenga conectado, mantén el botón más de 6 segundos y suelta. El firmware se puede colgar al
-  mezclar comandos `hf 14b`, `hf 14a` y FeliCa; el arreglo está propuesto en
-  [proxmark3#4224](https://github.com/RfidResearchGroup/proxmark3/pull/4224).
+- **Si la Proxmark se cuelga**, desenchufa todo lo que tenga conectado, mantén el botón más de 6 segundos y suelta. Le
+  puede pasar si dejas el campo encendido con `-k`, usas un comando de otro protocolo y sigues con el primero: enciéndelo
+  otra vez con `-a` o `-s`. También si le mandas órdenes a la vez desde un Flipper Zero. El firmware
+  [no admite ninguna de las dos cosas](https://github.com/RfidResearchGroup/proxmark3/pull/4224).
 - **Los clones de NTAG de otros fabricantes** no los conoce el cliente: `pm5_dump` no puede guardar sus últimas páginas, y lo
   avisa en `warning`. `pm5_write_ntag` sí llega a ellas.
 - **Para proteger una NTAG**, da a `pm5_write_ntag` la contraseña, el PACK y la configuración a la vez: los escribe en un
@@ -165,10 +166,11 @@ Los problemas y los resultados con otros aparatos o tarjetas son bienvenidos en 
 
 ## Colaborar
 [CONTRIBUTING.md](CONTRIBUTING.md) (en inglés) explica cómo funciona por dentro y cómo ejecutar las pruebas. Lo que este
-proyecto encuentra en el cliente de Proxmark3 se propone al proyecto original:
-[#4188](https://github.com/RfidResearchGroup/proxmark3/pull/4188) y
-[#4201](https://github.com/RfidResearchGroup/proxmark3/pull/4201), fusionadas, y
-[#4224](https://github.com/RfidResearchGroup/proxmark3/pull/4224), en revisión.
+proyecto encuentra en el cliente de Proxmark3 se propone al proyecto original, que ya ha
+incorporado [#4188](https://github.com/RfidResearchGroup/proxmark3/pull/4188),
+[#4201](https://github.com/RfidResearchGroup/proxmark3/pull/4201) y
+[parte](https://github.com/RfidResearchGroup/proxmark3/commit/ed5ca36601729188fa5310c2689f35359fd88aa1) de la
+[#4224](https://github.com/RfidResearchGroup/proxmark3/pull/4224).
 
 ## Licencia
 [GPL-3.0-or-later](LICENSE), como el cliente de Proxmark3, dentro del cual se ejecuta parte de este servidor. No está

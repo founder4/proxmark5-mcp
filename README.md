@@ -139,9 +139,10 @@ Environment variables, all optional except for telling it where the client is:
 - **ISO 15693 and iCLASS sniffs only stop with the button**, as the firmware does not look at USB meanwhile. The same goes
   for `lf em 4x50 brute`, `lf em 4x50 chk` and `lf hitag crack2`. Give it **one short press**: holding it starts the
   standalone mode, and a double press switches it off.
-- **If the Proxmark hangs**, unplug everything from it, hold the button for more than 6 seconds and let go. The firmware can hang when
-  `hf 14b`, `hf 14a` and FeliCa commands are mixed; the fix is proposed in
-  [proxmark3#4224](https://github.com/RfidResearchGroup/proxmark3/pull/4224).
+- **If the Proxmark hangs**, unplug everything from it, hold the button for more than 6 seconds and let go.
+  It can happen if you leave the field on with `-k`, use a command of another protocol and go on with the first one: turn
+  it on again with `-a` or `-s`. Also if a Flipper Zero sends it commands at the same time. The firmware
+  [supports neither](https://github.com/RfidResearchGroup/proxmark3/pull/4224).
 - **NTAG clones of other makers** are not known to the client: `pm5_dump` cannot save their last pages, and says so in
   `warning`. `pm5_write_ntag` does reach them.
 - **To protect an NTAG**, give `pm5_write_ntag` the password, the PACK and the configuration together: it writes them in a
@@ -162,9 +163,11 @@ Problems and results with other devices or cards are welcome in the
 
 ## Contributing
 [CONTRIBUTING.md](CONTRIBUTING.md) explains how it works inside and how to run the tests. What this project has found in
-the Proxmark3 client goes upstream: [#4188](https://github.com/RfidResearchGroup/proxmark3/pull/4188) and
-[#4201](https://github.com/RfidResearchGroup/proxmark3/pull/4201), merged, and
-[#4224](https://github.com/RfidResearchGroup/proxmark3/pull/4224), in review.
+the Proxmark3 client goes upstream, which has already taken in
+[#4188](https://github.com/RfidResearchGroup/proxmark3/pull/4188),
+[#4201](https://github.com/RfidResearchGroup/proxmark3/pull/4201) and
+[part](https://github.com/RfidResearchGroup/proxmark3/commit/ed5ca36601729188fa5310c2689f35359fd88aa1) of
+[#4224](https://github.com/RfidResearchGroup/proxmark3/pull/4224).
 
 ## Licence
 [GPL-3.0-or-later](LICENSE), like the Proxmark3 client, inside which part of this server runs. It is not affiliated with
