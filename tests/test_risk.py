@@ -4,7 +4,10 @@ from pm5mcp import catalog, options, risk
 from pm5mcp.risk_rules import BLOCK_WRITES, BLOCKED, BY_NAME, OVERRIDES, VERBS
 
 # Commands that the client of 2026-12-22 does not have yet: it also has to pass these tests
-NEWER = {"emv complete", "emv extauth", "hf gp auth", "hf mf gdmload", "smart ccid"}
+NEWER = {
+    *("emv complete", "emv extauth", "hf gp auth", "hf mf gdmload", "smart ccid"),
+    *("hf protectimus otp", "hf protectimus settime", "hf protectimus timetravel"),
+}
 
 pytestmark = pytest.mark.client
 
