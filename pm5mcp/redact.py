@@ -49,7 +49,7 @@ PATTERNS = [
     re.compile(r"\| Rdr \|1B {1,2}(?P<secret>[0-9A-Fa-f]{2}(?: {1,2}[0-9A-Fa-f]{2}){3})"),
 ]
 # Brute force completed. Key found:     FFFFFFFFFFFF |   (anywhere in a line that talks about keys)
-KEY_LINE = re.compile(r"(?i)\bkeys?\b")
+KEY_LINE = re.compile(r"(?i)\bkeys?[ab]?\b")
 CLASSIC_KEY = re.compile(r"\b(?P<secret>[0-9A-Fa-f]{12})\b")
 # [=]    0 |   3 | FF FF FF FF FF FF FF 07 80 69 FF FF FF FF FF FF | ................
 BLOCK_ROW = re.compile(

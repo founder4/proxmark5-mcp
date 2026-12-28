@@ -22,6 +22,7 @@ they ask for confirmation.
 | `server.py`, `app.py`, `tools/` | The MCP server and its tools, by area: commands, cards, sniffing and firmware |
 | `engine.py`, `session.py`, `ports.py` | The only ones that open the Proxmark: one session, one command at a time |
 | `worker.py` | Runs inside the client and passes the commands on |
+| `scripts.py`, `guard.py`, `live.py` | Running the scripts of the client, each in a client of its own |
 | `catalog.py`, `options.py` | Which commands exist, and what their arguments ask for |
 | `risk.py`, `risk_rules.py` | How much harm a command can do: the logic, and the tables it uses |
 | `permission.py`, `redact.py`, `audit.py` | Asking the user, hiding keys, and keeping a record |
@@ -34,6 +35,8 @@ they ask for confirmation.
   by itself, unless it is flashing.
 - Dumping and flashing the firmware write their output to `logs/` and go on to the end even if the server dies. They cannot
   be stopped.
+- `script run` does not go through the session, because Python and `.cmd` scripts do not work inside the worker. The
+  session is closed, and what it had loaded is lost.
 - If another program has the port open, it waits up to 12 s and then says which one it is.
 - Local commands and trace analysis work without the Proxmark connected.
 

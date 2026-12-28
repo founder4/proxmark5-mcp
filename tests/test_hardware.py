@@ -165,6 +165,15 @@ os.kill(os.getpid(), signal.SIGKILL)
     engine.close()
 
 
+def test_a_script_uses_the_proxmark_and_lets_it_go(tmp_path):
+    script = tmp_path / "ping.py"
+    script.write_text("import pm3\npm3.pm3().console('hw ping', False, False)")
+    engine = Engine()
+    for command in ("hw ping", f"script run {script}", "hw ping"):
+        assert "ok" in engine.run(command, 20).text
+    engine.close()
+
+
 async def test_closing_the_server_during_a_sniff_leaves_the_proxmark_well():
     async with Client(server()) as client:
         await call(client, "pm5_sniff", action="start")

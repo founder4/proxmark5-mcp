@@ -14,7 +14,7 @@ import time
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from . import config
+from . import config, scripts
 from .errors import BusyError, NoDeviceError, PM5Error
 from .ports import PortLock, choose_port, programs_using, usb_ports
 from .session import BUTTON, Result, Session
@@ -199,6 +199,8 @@ class Engine:
         *,
         local: bool = False,
     ) -> Result:
+        if scripts.is_script(command):
+            return self._run_script(command, limit_s, on_text, local=local)
         try:
             result = self._open(local=local).run(command, limit_s, self._interrupt, on_text)
             if command.startswith("hw reset"):
@@ -209,6 +211,18 @@ class Engine:
                 self.release()
             if self._session:
                 self._start_idle_timer()
+
+    def _run_script(
+        self, command: str, limit_s: float, on_text: Callable[[str], None] | None, *, local: bool
+    ) -> Result:
+        """In a client of its own. The session gives it the port, once it knows that it works."""
+        session = self._open(local=local)
+        session.close()
+        self._session = None
+        try:
+            return scripts.run(session.port, command, limit_s, self._interrupt, on_text)
+        finally:
+            self.release()
 
     def _open(self, *, local: bool = False) -> Session:
         self._cancel_idle_timer()

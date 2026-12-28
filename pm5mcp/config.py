@@ -29,6 +29,8 @@ FIRMWARE = ROOT / "firmware"
 LOGS = ROOT / "logs"
 AUDIT = LOGS / "pm5mcp.jsonl"
 WORKER = Path(__file__).with_name("worker.py")
+GUARD = Path(__file__).with_name("guard.py")
+LIVE = Path(__file__).with_name("live.py")
 CACHE = _path("PM5MCP_CACHE") or Path.home() / ".cache" / "pm5mcp"
 CATALOG = CACHE / "commands.json"
 

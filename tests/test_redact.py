@@ -34,6 +34,7 @@ TRAILER = "[=]    0 |   3 | 4D 3A 99 C3 51 DD FF 07 80 69 A0 A1 A2 A3 A4 A5 | M:
             "[=] 16 | 1747 | Brute force completed. Key found:          4D3A99C351DD |",
             "4D3A99C351DD",
         ),
+        ("[=] Sector  2 keyA = 4D3A99C351DD", "4D3A99C351DD"),  # fm11rf08s_recovery.py
         (TRAILER, "4D 3A 99 C3 51 DD"),
         (TRAILER, "A0 A1 A2 A3 A4 A5"),
         (TRAILER, "M:..Q."),
