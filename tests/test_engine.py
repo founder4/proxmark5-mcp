@@ -96,6 +96,7 @@ def test_with_another_protocol_only_the_client_is_known(monkeypatch):
         def run(self, command, limit_s):
             raise OtherProtocolError("v13 and v14")
 
+    monkeypatch.setattr(status, "choose_port", lambda: "/dev/tty.test")
     monkeypatch.setattr(
         status, "run_offline", lambda command: " [ Client ]\n  Iceman/x-suspect 2026-12-28 21:32:46"
     )
@@ -103,6 +104,116 @@ def test_with_another_protocol_only_the_client_is_known(monkeypatch):
     assert not found["readable"]
     assert found["client"] == "Iceman/x-suspect"
     assert found["model"] is found["module"] is found["battery"] is None
+
+
+# --- Over the air ---
+
+# A client that takes commands like worker.py does, but answers what each test needs
+FAKE_CLIENT = """#!{python}
+import json, os, socket, sys
+connection = socket.socket(socket.AF_UNIX)
+connection.connect(os.environ["PM5MCP_SOCKET"])
+send = lambda **message: connection.sendall((json.dumps(message) + "\\n").encode())
+send(ready=True)
+late = ""
+for line in connection.makefile():
+    request = json.loads(line)
+    if request.get("quit"):
+        break
+    command, text, code = request["cmd"], "", 0
+    if command == "cut now":
+        text = "\\nCommunicating with Proxmark3 device \\x1b[31mfailed\\x1b[0m\\n"
+    elif command == "cut later":
+        print("Communicating with Proxmark3 device failed", flush=True)
+    elif command == "mem spiffs info":
+        text, late = "[=] --- Flash Memory info\\n", "[#]   Total size... 192 KB\\n"
+    elif command == "hw ping":
+        text, late = "[=] Ping sent\\n" + late + "[+] Ping response received\\n", ""
+    send(id=request["id"], text=text)
+    send(id=request["id"], done=True, code=code)
+"""
+
+
+@pytest.fixture
+def wireless_engine(monkeypatch, tmp_path):
+    client = tmp_path / "client"
+    client.write_text(FAKE_CLIENT.format(python=sys.executable))
+    client.chmod(0o700)
+    for name in ("CACHE", "CAPTURES"):
+        monkeypatch.setattr(config, name, tmp_path)
+    monkeypatch.setattr(config, "CLIENT", client)
+    monkeypatch.setattr(config, "PORT", "tcp:192.0.2.1")
+    created = engine.Engine()
+    yield created
+    created.close()
+
+
+def test_after_losing_the_link_the_next_command_connects_again(wireless_engine):
+    """The client goes on without it, and every command after that would fail."""
+    wireless_engine.run("hw ping")
+    first = wireless_engine._session
+    with pytest.raises(NoDeviceError, match="connection was lost during `cut now`"):
+        wireless_engine.run("cut now")
+    assert "received" in wireless_engine.run("hw ping").text
+    second = wireless_engine._session
+    assert second is not first
+    wireless_engine.run("cut later")  # the client notices between commands
+    assert "received" in wireless_engine.run("hw ping").text
+    assert wireless_engine._session is not second
+
+
+def test_what_the_proxmark_prints_late_belongs_to_its_command(wireless_engine):
+    printed = []
+    with wireless_engine.turn("test"):
+        result = wireless_engine._run("mem spiffs info", 5, printed.append)
+    assert result.text == "[=] --- Flash Memory info\n[#]   Total size... 192 KB"
+    assert "Total size" in "".join(printed)
+    assert "Total size" not in wireless_engine.run("hw ping").text
+
+
+def test_local_commands_do_not_wait_for_a_wireless_proxmark(wireless_engine):
+    wireless_engine.run("trace list", local=True)
+    assert wireless_engine.connection is None
+    wireless_engine.run("hw ping")
+    assert wireless_engine.connection == "tcp:192.0.2.1"
+    wireless_engine.run("trace list", local=True)
+    assert wireless_engine.connection == "tcp:192.0.2.1"  # already open, and it has the trace
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS does it")
+def test_macos_closing_the_client_over_bluetooth_is_explained(monkeypatch, tmp_path):
+    client = tmp_path / "client"
+    client.write_text("#!/bin/sh\nkill -ABRT $$\n")
+    client.chmod(0o700)
+    monkeypatch.setattr(config, "CLIENT", client)
+    monkeypatch.setattr(config, "CAPTURES", tmp_path)
+    with pytest.raises(PM5Error, match="no permission to use Bluetooth"):
+        Session("ble:Test")
+    with pytest.raises(NoDeviceError, match="within reach"):
+        Session("tcp:192.0.2.1")
+
+
+def test_the_wireless_port_is_used_only_without_a_cable(monkeypatch):
+    found = ["/dev/tty.usb"]
+    monkeypatch.setattr(config, "PORT", "")
+    monkeypatch.setattr(config, "WIRELESS", "ble:Test")
+    monkeypatch.setattr(ports, "usb_ports", lambda: found)
+    assert ports.choose_port() == "/dev/tty.usb"
+    assert ports.is_at_hand()
+    found.clear()
+    assert ports.choose_port() == "ble:Test"
+    assert not ports.is_at_hand()
+    monkeypatch.setattr(config, "WIRELESS", "")
+    with pytest.raises(NoDeviceError, match="PM5MCP_WIRELESS"):
+        ports.choose_port()
+
+
+def test_who_uses_a_wireless_port(monkeypatch):
+    asked = []
+    monkeypatch.setattr(ports, "_output", lambda *args: asked.append(args[-1]) or "")
+    for port in ("tcp:192.0.2.1", "tcp:192.0.2.1:9000", "udp:192.0.2.1", "ble:Test"):
+        assert ports.programs_using(port) == {}
+    assert asked == ["-iTCP@192.0.2.1:18888", "-iTCP@192.0.2.1:9000"]
 
 
 def test_a_sniff_only_the_button_stops_is_never_interrupted(fake_engine, monkeypatch):

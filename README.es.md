@@ -131,10 +131,29 @@ Son variables de entorno. Solo hace falta indicar dónde está el cliente:
 | `PM5MCP_REPO` | Código fuente de Proxmark3 ya compilado | `repos/proxmark3` en la carpeta de trabajo |
 | `PM5MCP_CLIENT` | Ejecutable `proxmark3`, si no tienes el código fuente | El del código fuente, o el del `PATH` |
 | `PM5MCP_ROOT` | Carpeta de trabajo: `captures/`, `firmware/` y `logs/` | `~/pm5mcp` |
-| `PM5MCP_PORT` | Puerto fijo | La única Proxmark por USB |
+| `PM5MCP_WIRELESS` | Qué usar cuando no hay ninguna Proxmark por USB: `tcp:Proxmark5.local` o `ble:Proxmark5` | — |
+| `PM5MCP_PORT` | Puerto fijo, sea inalámbrico o no | La única Proxmark por USB |
 | `PM5MCP_IDLE` | Segundos sin uso hasta soltar el puerto | 20 |
 | `PM5MCP_CACHE` | Lista de comandos y bloqueos del puerto | `~/.cache/pm5mcp` |
 | `PM5MCP_NO_USB` | Con valor `1`, trabaja como si no hubiera ninguna conectada | — |
+
+## Sin cable
+Con el módulo de batería también funciona por Wi-Fi y por Bluetooth. Prepara la Proxmark una vez, con el cable y tu cliente
+de siempre:
+- **Wi-Fi:** `pm5 bwm wifi on --ssid Casa --pwd secreto`. Nada la protege: cualquiera que esté en esa red puede usar la
+  Proxmark.
+- **Bluetooth:** `pm5 bwm ble pairing --on -k <6 cifras>` y empareja el ordenador. Sin eso, cualquiera que esté cerca puede
+  usarla.
+
+Después define `PM5MCP_WIRELESS`. Con el cable puesto se sigue usando el USB. `pm5_status` dice qué conexión se usa.
+- **Sin cable solo admite un cliente**: cierra los demás.
+- **En macOS, el Bluetooth depende del programa que arranca el servidor.** Desde Claude Code, macOS cierra el cliente: usa
+  ahí el Wi-Fi.
+- **Por Wi-Fi, a una descarga le puede faltar un trozo**, relleno con ceros, sin que el cliente lo note. Si el volcado
+  importa, usa el cable, o guárdalo dos veces y compara.
+- **Cambiar el nombre del módulo lo deja sin Wi-Fi ni Bluetooth** hasta que conectas el cable y ejecutas `hw reset`, con el
+  firmware del 28 de diciembre de 2026 (`029c9b0`).
+- Para copiar el firmware y para flashear el `bootrom` o el `module` hace falta el cable.
 
 ## A tener en cuenta
 - **`captures/`, `firmware/` y `logs/` pueden contener claves** y datos únicos de tu aparato: no los publiques.
@@ -156,11 +175,11 @@ Son variables de entorno. Solo hace falta indicar dónde está el cliente:
 ## Estado
 | | |
 |---|---|
-| **Probado con aparato** | Proxmark5 con módulo de batería, en macOS, con la versión de Proxmark3 del 22 de diciembre de 2026 (`2b427737a`) |
+| **Probado con aparato** | Proxmark5 con módulo de batería, en macOS, con la versión de Proxmark3 del 22 de diciembre de 2026 (`2b427737a`). Por Wi-Fi y Bluetooth, con la del 28 de diciembre (`029c9b0`) y sin tarjetas |
 | **Probado con tarjetas reales** | Leer una NTAG213 y una MIFARE Classic EV1; poner, cambiar y quitar la contraseña de un clon de NTAG213; emular una NTAG213 ante un Flipper Zero |
 | **Pruebas sin aparato** | Pasan en macOS y Linux, también con la versión de Proxmark3 del 26 de diciembre de 2026 (`6e3b6d9`) |
 | **Flasheo probado** | El `os` de esa Proxmark5, sobre la misma versión (`029c9b0`, 28 de diciembre de 2026) |
-| **Sin probar todavía** | Flashear las demás partes o sobre otro protocolo, recuperar por DFU, Bluetooth, un aparato en Linux y los modelos Proxmark3 |
+| **Sin probar todavía** | Flashear las demás partes o sobre otro protocolo, o sin cable, recuperar por DFU, leer tarjetas sin cable, un aparato en Linux y los modelos Proxmark3 |
 
 Los problemas y los resultados con otros aparatos o tarjetas son bienvenidos en las
 [incidencias](https://github.com/founder4/proxmark5-mcp/issues). Quita antes las claves y los UID.

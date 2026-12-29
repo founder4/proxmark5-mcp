@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import atexit
 import contextlib
+import re
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -16,11 +17,16 @@ from typing import Any
 
 from . import config, scripts
 from .errors import BusyError, NoDeviceError, OtherProtocolError, PM5Error
-from .ports import PortLock, choose_port, programs_using, usb_ports
+from .ports import PortLock, choose_port, is_at_hand, programs_using
 from .session import BUTTON, Result, Session
 
 PORT_WAIT = 12  # seconds to wait for another program to release the port
 ATTEMPTS = 3
+# The Proxmark prints their answer and the client does not wait for it. Over the air it arrives
+# during the next command, or gets lost
+ANSWER_LATE = re.compile(
+    r"mem\s+spiffs\s+(info|tree|check|test|mount|unmount)\b(?!.*\s(-h|--help)\b)"
+)
 SEE_TASK = "check or stop it with pm5_task"
 
 
@@ -82,7 +88,7 @@ class Engine:
             kwargs={"local": local},
             daemon=True,
         ).start()
-        started.wait(45)
+        started.wait(60)
         if task.error:
             raise PM5Error(task.error)
         self.task = task
@@ -191,6 +197,11 @@ class Engine:
         elif self._session:
             self._session.kill()
 
+    @property
+    def connection(self) -> str | None:
+        """The port in use, if any."""
+        return self._session.port if self._session else None
+
     def _run(
         self,
         command: str,
@@ -202,7 +213,10 @@ class Engine:
         if scripts.is_script(command):
             return self._run_script(command, limit_s, on_text, local=local)
         try:
-            result = self._open(local=local).run(command, limit_s, self._interrupt, on_text)
+            session = self._open(local=local)
+            result = session.run(command, limit_s, self._interrupt, on_text)
+            if ANSWER_LATE.match(command.strip()):
+                self._add_late_answer(session, result, limit_s, on_text)
             if command.startswith("hw reset"):
                 self.release()
             return result
@@ -211,6 +225,24 @@ class Engine:
                 self.release()
             if self._session:
                 self._start_idle_timer()
+
+    def _add_late_answer(
+        self,
+        session: Session,
+        result: Result,
+        limit_s: float,
+        on_text: Callable[[str], None] | None,
+    ) -> None:
+        """The Proxmark does one thing at a time: once it answers a ping, it has printed it all."""
+        deadline = time.monotonic() + limit_s
+        while not self._interrupt.is_set():
+            ping = session.run("hw ping", 10, self._interrupt)
+            late = "".join(f"\n{x}" for x in ping.text.split("\n") if x.startswith("[#]"))
+            result.text += late
+            if late and on_text:
+                on_text(late)
+            if not ping.code or time.monotonic() > deadline:
+                return
 
     def _run_script(
         self, command: str, limit_s: float, on_text: Callable[[str], None] | None, *, local: bool
@@ -229,7 +261,7 @@ class Engine:
         if self._session and self._session.alive and (self._session.port or local):
             return self._session
         self.release()
-        if local and not config.PORT and not usb_ports():
+        if local and not is_at_hand():
             self._session = Session(None)
         else:
             self._session = self._connect()
@@ -246,9 +278,9 @@ class Engine:
             except OtherProtocolError:
                 raise  # it does answer: trying again would not change anything
             except NoDeviceError:
-                if time.monotonic() - started > 5:
-                    raise  # it took too long to be a passing failure: it does not answer
                 others = programs_using(port) if port else {}
+                if not others and time.monotonic() - started > 5:
+                    raise  # it took too long to be a passing failure: it does not answer
                 if others:
                     if time.monotonic() > deadline:
                         who = ", ".join(f"{name} (PID {pid})" for pid, name in others.items())

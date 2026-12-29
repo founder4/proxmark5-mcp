@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from . import config
 from .errors import NotAllowedError, PM5Error
 from .files import open_private, timestamp
+from .ports import is_wireless
 from .session import clean
 
 if TYPE_CHECKING:
@@ -83,8 +84,13 @@ def module_version() -> str | None:
 def back_up(engine: Engine) -> dict[str, Any]:
     """Reads the internal flash twice, to be sure, and the external memory once."""
     folder = config.FIRMWARE / "backups" / timestamp()
-    folder.mkdir(parents=True, mode=0o700)
     with engine.exclusive("firmware backup") as port:
+        if is_wireless(port):
+            raise NotAllowedError(
+                "The firmware is not backed up over the air: parts of it can get lost on the way",
+                "connect the USB cable",
+            )
+        folder.mkdir(parents=True, mode=0o700)
         first, second = (_dump_flash(port, folder / name) for name in ("first", "second"))
     data = first.read_bytes()
     if len(data) != FLASH_SIZE or data != second.read_bytes():
@@ -236,6 +242,8 @@ def check_flash(parts: list[str], status: dict[str, Any]) -> None:
         raise NotAllowedError(
             "There is no valid backup of the firmware", "run pm5_firmware(action='backup') first"
         )
+    if is_wireless(status["connection"]):
+        _check_wireless(parts, status)
     if not status["readable"]:
         _check_unreadable(parts)
     elif status["model"] != "PM5":
@@ -250,6 +258,17 @@ def check_flash(parts: list[str], status: dict[str, Any]) -> None:
         )
     if "module" in parts:
         _check_module(status)
+
+
+def _check_wireless(parts: list[str], status: dict[str, Any]) -> None:
+    """If the link drops halfway, the bootrom has to be there to try again."""
+    if {"bootrom", "module"} & set(parts):
+        raise NotAllowedError(
+            "The bootrom and the module are not flashed over the air: a cut halfway could leave "
+            "the Proxmark unable to start, or without its wireless link",
+            "connect the USB cable",
+        )
+    _check_charge(status, "flashing over the air needs")
 
 
 def _check_unreadable(parts: list[str]) -> None:
@@ -273,10 +292,14 @@ def _check_same_version(image: Path, client: str | None) -> None:
 def _check_module(status: dict[str, Any]) -> None:
     if not status["module"]:
         raise NotAllowedError("The battery module is not detected")
+    _check_charge(status, "the module needs")
+
+
+def _check_charge(status: dict[str, Any], what_needs_it: str) -> None:
     charge = status["battery"]["charge_pct"] if status["battery"] else None
     if charge is None or charge < LOWEST_CHARGE:
         raise NotAllowedError(
-            f"The battery is at {charge} % and the module needs {LOWEST_CHARGE} %",
+            f"The battery is at {charge} % and {what_needs_it} {LOWEST_CHARGE} %",
             "leave it charging",
         )
 

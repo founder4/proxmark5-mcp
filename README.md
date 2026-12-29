@@ -128,10 +128,28 @@ Environment variables, all optional except for telling it where the client is:
 | `PM5MCP_REPO` | Built Proxmark3 source tree | `repos/proxmark3` in the workspace |
 | `PM5MCP_CLIENT` | `proxmark3` executable, if you do not have the source tree | The one in the source tree, or in `PATH` |
 | `PM5MCP_ROOT` | Workspace: `captures/`, `firmware/` and `logs/` | `~/pm5mcp` |
-| `PM5MCP_PORT` | Fixed port | The only Proxmark over USB |
+| `PM5MCP_WIRELESS` | What to use when there is no Proxmark over USB: `tcp:Proxmark5.local` or `ble:Proxmark5` | — |
+| `PM5MCP_PORT` | Fixed port, wireless or not | The only Proxmark over USB |
 | `PM5MCP_IDLE` | Seconds without use before the port is released | 20 |
 | `PM5MCP_CACHE` | Command list and port locks | `~/.cache/pm5mcp` |
 | `PM5MCP_NO_USB` | With value `1`, work as if none were connected | — |
+
+## Without a cable
+With the battery module, it also works over Wi-Fi and Bluetooth. Set the Proxmark up once, with the cable and your usual
+client:
+- **Wi-Fi:** `pm5 bwm wifi on --ssid Home --pwd secret`. Nothing protects it: anybody on that network can use the Proxmark.
+- **Bluetooth:** `pm5 bwm ble pairing --on -k <6 digits>` and pair it with the computer. Without that, anybody nearby can
+  use it.
+
+Then set `PM5MCP_WIRELESS`. With the cable in, USB is still used. `pm5_status` says which connection is in use.
+- **Over the air it only takes one client**: close the others.
+- **On macOS, Bluetooth depends on the program that starts the server.** From Claude Code, macOS closes the client: use
+  Wi-Fi there.
+- **Over Wi-Fi, a download can have a gap** filled with zeros, without the client noticing. For a dump that matters, use the
+  cable, or save it twice and compare.
+- **Setting the module's name leaves it without Wi-Fi and Bluetooth** until you connect the cable and run `hw reset`, with
+  the firmware of 28 December 2026 (`029c9b0`).
+- Backing up the firmware, and flashing the `bootrom` or the `module`, need the cable.
 
 ## Good to know
 - **`captures/`, `firmware/` and `logs/` can hold keys** and data unique to your device: do not publish them.
@@ -153,11 +171,11 @@ Environment variables, all optional except for telling it where the client is:
 ## Status
 | | |
 |---|---|
-| **Tried with a device** | Proxmark5 with battery module, on macOS, with the Proxmark3 version of 22 December 2026 (`2b427737a`) |
+| **Tried with a device** | Proxmark5 with battery module, on macOS, with the Proxmark3 version of 22 December 2026 (`2b427737a`). Over Wi-Fi and Bluetooth, with that of 28 December (`029c9b0`) and no cards |
 | **Tried with real cards** | Reading an NTAG213 and a MIFARE Classic EV1; putting, changing and removing the password of an NTAG213 clone; emulating an NTAG213 for a Flipper Zero |
 | **Tests without a device** | They pass on macOS and Linux, also with the Proxmark3 version of 26 December 2026 (`6e3b6d9`) |
 | **Tried flashing** | The `os` of that Proxmark5, over the same version (`029c9b0`, 28 December 2026) |
-| **Not tried yet** | Flashing the other parts or over another protocol, DFU recovery, Bluetooth, a device on Linux, and Proxmark3 models |
+| **Not tried yet** | Flashing the other parts or over another protocol, or over the air, DFU recovery, reading cards over the air, a device on Linux, and Proxmark3 models |
 
 Problems and results with other devices or cards are welcome in the
 [issues](https://github.com/founder4/proxmark5-mcp/issues). Remove keys and UIDs first.

@@ -14,6 +14,7 @@ from .. import audit, catalog, config, dfu, elf, firmware, re_bridge, risk, stat
 from ..app import CHANGES, SAVES, engine, in_thread, tool, with_progress
 from ..errors import PM5Error
 from ..permission import NOT_ASKED, Permission, Question, ask, require
+from ..ports import choose_port, is_wireless
 
 BACK_UP_FIRST = "run pm5_firmware(action='backup') first"
 BUILD_FIRST = "run pm5_firmware(action='build') first"
@@ -24,6 +25,7 @@ UNREADABLE = (
 )
 NO_MODULE_SUPPORT = "The build does not support the battery module: only if yours does not have it."
 RESTART = 3  # seconds the Proxmark takes to come back after flashing
+RESTART_WIRELESS = 10
 
 
 @tool(CHANGES)
@@ -125,7 +127,7 @@ async def pm5_flash(
         require(permission, f"flash {', '.join(chosen)}")
     audit.record(action="flash", parts=chosen)
     answer = await with_progress(ctx, "flashing: do not unplug it", firmware.flash, engine, chosen)
-    await anyio.sleep(RESTART)
+    await anyio.sleep(RESTART_WIRELESS if is_wireless(choose_port()) else RESTART)
     answer["status"] = await in_thread(status.read, engine)
     audit.record(action="flashed", parts=chosen, versions_match=answer["status"]["versions_match"])
     return answer

@@ -28,6 +28,8 @@ LEVELS = {
         "hf 14a info",
         "lf t55xx detect",
         "pm5 factory",
+        "pm5 bwm name",
+        "pm5 bwm ble pairing",
         "mem info",
         "hf 14a raw -sc 3004",
         "hf 14a apdu -s -d 00A4040007A0000002471001",
@@ -50,6 +52,13 @@ LEVELS = {
     ],
     "irreversible": [
         "mem wipe",
+        # they can leave a Proxmark without a cable out of reach, or open to anybody
+        "pm5 bwm wifi off",
+        "pm5 bwm ble off",
+        "pm5 bwm ble forget --all",
+        "pm5 bwm ble pairing --off",
+        "pm5 bwm ble pairing -k 482913",
+        "pm5 bwm name --set x",
         "mem info -sw",
         "script run x",
         "script run x -h",

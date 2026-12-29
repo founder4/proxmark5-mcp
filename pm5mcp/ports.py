@@ -17,6 +17,8 @@ from . import config
 from .errors import BusyError, NoDeviceError, PM5Error
 
 USB_VENDOR = "proxmark.org"
+WIRELESS = ("tcp:", "udp:", "ble:")
+TCP_PORT = 18888  # the one the client takes if the address has none
 LINUX_TTY = Path("/sys/class/tty")
 
 
@@ -24,10 +26,13 @@ def choose_port() -> str:
     if config.PORT:
         return config.PORT
     ports = usb_ports()
+    if not ports and config.WIRELESS:
+        return config.WIRELESS
     if not ports:
         raise NoDeviceError(
             "No Proxmark found over USB",
-            "connect it switched on, using the USB-C port on the side of the button",
+            "connect it switched on, using the USB-C port on the side of the button, or set "
+            "PM5MCP_WIRELESS to use it without a cable",
         )
     if len(ports) > 1:
         raise NoDeviceError(
@@ -35,6 +40,18 @@ def choose_port() -> str:
             "leave one or set PM5MCP_PORT",
         )
     return ports[0]
+
+
+def is_wireless(port: str | None) -> bool:
+    return (port or "").startswith(WIRELESS)
+
+
+def is_at_hand() -> bool:
+    """Whether it is worth opening for a command that can do without the Proxmark.
+
+    Over the air there is no telling if it is there without trying, which takes long.
+    """
+    return not is_wireless(config.PORT) if config.PORT else bool(usb_ports())
 
 
 def usb_ports() -> list[str]:
@@ -75,10 +92,18 @@ def programs_using(port: str) -> dict[int, str]:
     """Other programs holding the port, by process ID.
 
     On macOS each port has two names, and opening `/dev/cu.X` prevents opening `/dev/tty.X`.
+    Over the air, only the programs of this computer that use Wi-Fi are known.
     """
-    twin = port.replace("/dev/tty.", "/dev/cu.")
+    kind, _, address = port.partition(":")
+    if is_wireless(port) and kind != "tcp":
+        return {}
+    if is_wireless(port):
+        host, _, number = address.partition(":")
+        what = [f"-iTCP@{host}:{number or TCP_PORT}"]
+    else:
+        what = [port, port.replace("/dev/tty.", "/dev/cu.")]
     try:
-        holders = _output("lsof", "-nP", "-F", "p", port, twin)
+        holders = _output("lsof", "-nP", "-F", "p", *what)
     except PM5Error:
         return {}  # without lsof we just cannot say who it is
     pids = {int(line[1:]) for line in holders.split() if line.startswith("p")} - {os.getpid()}

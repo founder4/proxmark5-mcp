@@ -53,6 +53,10 @@ BY_NAME: dict[Level, dict[str, str]] = {
         "smart upgrade": "it changes the firmware of the SIM reader",
         "usart btfactory": "it resets the Bluetooth module",
         "usart btpin": "it changes the PIN of the Bluetooth module",
+        "pm5 bwm wifi off": "the module leaves the network, and joining it again takes the "
+        "password; without the cable or Bluetooth, the Proxmark is out of reach",
+        "pm5 bwm ble off": "without the cable or Wi-Fi, the Proxmark is out of reach",
+        "pm5 bwm ble forget": "it has to be paired again, with the passkey",
         "script run": "a script can do anything",
         "mem wipe": "it erases the external memory",
         "mem spiffs wipe": "it erases the files in the external memory",
@@ -109,7 +113,6 @@ BY_NAME: dict[Level, dict[str, str]] = {
     Level.WRITE: {
         "hw reset": "it restarts the Proxmark",
         "pm5 bwm wifi on": "it connects the module to Wi-Fi",
-        "pm5 bwm wifi off": "",
         "pm5 qc": "factory test",
         "hw standalone": "it starts standalone mode",
         "trace clear": "",

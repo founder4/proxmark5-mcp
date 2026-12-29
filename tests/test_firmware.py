@@ -80,6 +80,7 @@ GOOD = {
     "client": "Iceman/test",
     "battery": {"charge_pct": 80},
     "module": {"firmware": "1"},
+    "connection": "/dev/test",
 }
 
 
@@ -128,6 +129,30 @@ def test_flashing_allowed():
 def test_flashing_rejected(parts, change, reason):
     with pytest.raises(NotAllowedError, match=reason):
         firmware.check_flash(parts, GOOD | change)
+
+
+@pytest.mark.usefixtures("ready_to_flash")
+def test_flashing_over_the_air():
+    over_the_air = GOOD | {"connection": "tcp:192.0.2.1"}
+    firmware.check_flash(["os", "fpga"], over_the_air)
+    for part in ("bootrom", "module"):
+        with pytest.raises(NotAllowedError, match="USB cable"):
+            firmware.check_flash(["os", part], over_the_air)
+    for battery in ({"charge_pct": 49}, None):
+        with pytest.raises(NotAllowedError, match="over the air needs 50 %"):
+            firmware.check_flash(["os"], over_the_air | {"battery": battery})
+
+
+def test_no_firmware_backup_over_the_air(tmp_path, monkeypatch):
+    class WirelessEngine(RecordingEngine):
+        @contextlib.contextmanager
+        def exclusive(self, what):
+            yield "tcp:192.0.2.1"
+
+    monkeypatch.setattr(config, "FIRMWARE", tmp_path)
+    with pytest.raises(NotAllowedError, match="USB cable"):
+        firmware.back_up(WirelessEngine())
+    assert not list(tmp_path.iterdir())
 
 
 UNREADABLE = {"readable": False, "model": None, "battery": None, "module": None}

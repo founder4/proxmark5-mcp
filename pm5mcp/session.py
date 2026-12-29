@@ -8,8 +8,10 @@ import json
 import os
 import queue
 import re
+import signal
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -20,15 +22,23 @@ from typing import Any
 
 from . import config
 from .errors import NoDeviceError, OtherProtocolError, PM5Error
+from .ports import is_wireless
 
 BUTTON = (
     "ask the user for one short press of the Proxmark button (holding it starts the standalone "
     "mode, and a double press switches it off)"
 )
+OUT_OF_REACH = (
+    "check that it is switched on and within reach, and that nothing else is connected to it: over "
+    "the air it only takes one client"
+)
 USB_START = 10  # seconds
-BLUETOOTH_START = 30
+# Finding the name takes up to 5 s. Over Bluetooth, the client looks for it three times
+WIRELESS_START = {"tcp:": 20, "udp:": 20, "ble:": 45}
 INTERRUPT_GRACE = 10  # what a command gets to stop by itself after being interrupted
 # What the client says when the firmware speaks another protocol, with both versions
+# It says so and goes on, but every command after that fails: it does not connect again
+LINK_LOST = "Communicating with Proxmark3 device failed"
 OTHER_PROTOCOL = re.compile(r"Capabilities structure version .*\((v\d+) != (v\d+)\)")
 LONGEST_SOCKET_FOLDER = 70  # the path of a Unix socket is limited to about 100 characters
 
@@ -75,6 +85,7 @@ class Session:
         self.port = port
         self._messages: queue.Queue[dict[str, Any] | None] = queue.Queue()
         self._last_id = 0
+        self._link_lost = False
         default_is_long = len(tempfile.gettempdir()) > LONGEST_SOCKET_FOLDER
         self._folder = tempfile.TemporaryDirectory(
             prefix="pm5mcp-", dir="/tmp" if default_is_long else None
@@ -108,14 +119,13 @@ class Session:
             )
 
     def _wait_for_worker(self, listener: socket.socket) -> socket.socket:
-        is_bluetooth = (self.port or "").startswith("ble:")
-        deadline = time.monotonic() + (BLUETOOTH_START if is_bluetooth else USB_START)
+        deadline = time.monotonic() + WIRELESS_START.get((self.port or "")[:4], USB_START)
         listener.settimeout(0.2)
         while True:
             try:
                 connection, _ = listener.accept()
             except TimeoutError:
-                if self.alive and time.monotonic() < deadline:
+                if self.process.poll() is None and time.monotonic() < deadline:
                     continue
                 self.kill()
                 raise self._why_it_did_not_start() from None
@@ -130,9 +140,25 @@ class Session:
                 "This client was built without Python support, which is required",
                 "rebuild it with the Python headers installed",
             )
+        if self._was_denied_bluetooth():
+            return PM5Error(
+                "macOS closed the client: the program that started this server has no permission "
+                "to use Bluetooth",
+                "use Wi-Fi (tcp:Proxmark5.local) or the cable, or start the server from a program "
+                "that can have it, such as a terminal",
+            )
+        stuck = f"if it was left sniffing or emulating, {BUTTON}"
         return self._other_protocol() or NoDeviceError(
             f"The client could not open the Proxmark: {last_lines}",
-            f"if it was left sniffing or emulating, {BUTTON}",
+            f"{OUT_OF_REACH}. And {stuck}" if is_wireless(self.port) else stuck,
+        )
+
+    def _was_denied_bluetooth(self) -> bool:
+        """macOS aborts whoever uses Bluetooth without saying what for, and shows no question."""
+        return (
+            sys.platform == "darwin"
+            and (self.port or "").startswith("ble:")
+            and self.process.returncode == -signal.SIGABRT
         )
 
     def _check_it_is_ready(self) -> None:
@@ -144,7 +170,8 @@ class Session:
         went_offline = self.port and "OFFLINE" in self._output.read_text(errors="replace")
         if not ready or went_offline:
             error = self._other_protocol() or NoDeviceError(
-                f"The Proxmark does not answer: {self._last_lines()}"
+                f"The Proxmark does not answer: {self._last_lines()}",
+                OUT_OF_REACH if is_wireless(self.port) else "",
             )
             self.close()
             raise error
@@ -180,7 +207,12 @@ class Session:
 
     @property
     def alive(self) -> bool:
-        return self.process.poll() is None
+        """Whether it can take commands. The client may outlive its link with the Proxmark."""
+        return self.process.poll() is None and not self._lost_the_link()
+
+    def _lost_the_link(self) -> bool:
+        # Between commands, nobody takes what the client says and it ends up in its output
+        return self._link_lost or LINK_LOST in clean(self._output.read_text(errors="replace"))
 
     def run(
         self,
@@ -209,10 +241,7 @@ class Session:
             message = self._next_message()
             if message is None:
                 self.kill()
-                raise NoDeviceError(
-                    f"The connection was lost during `{command}`. {_tail(chunks)}",
-                    "was it unplugged or switched off?",
-                )
+                raise self._connection_lost(command, chunks)
             if message.get("id") != self._last_id:
                 continue  # nothing new, or leftovers of the previous command
             if "text" in message:
@@ -220,13 +249,25 @@ class Session:
                 if on_text:
                     on_text(message["text"])
             if message.get("done"):
+                text = clean("".join(chunks)).strip("\n")
+                if LINK_LOST in text:
+                    self._link_lost = True
+                    raise self._connection_lost(command, chunks)
                 return Result(
                     command=command,
-                    text=clean("".join(chunks)).strip("\n"),
+                    text=text,
                     code=message["code"],
                     seconds=round(time.monotonic() - started, 2),
                     interrupted=interrupted_at is not None,
                 )
+
+    def _connection_lost(self, command: str, chunks: list[str]) -> NoDeviceError:
+        return NoDeviceError(
+            f"The connection was lost during `{command}`. {_tail(chunks)}",
+            "did it go out of reach, or was it switched off? The next command connects again"
+            if is_wireless(self.port)
+            else "was it unplugged or switched off?",
+        )
 
     def _next_message(self) -> dict[str, Any] | None:
         """An empty one if nothing arrives in a moment, and None if the connection is over."""

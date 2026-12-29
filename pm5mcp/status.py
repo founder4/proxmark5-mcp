@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from . import firmware
 from .errors import OtherProtocolError
+from .ports import choose_port
 from .session import run_offline
 
 if TYPE_CHECKING:
@@ -22,7 +23,10 @@ def read(engine: Engine) -> dict[str, Any]:
     """The status of the connected device, with its warnings."""
     version = engine.run("hw version", 15).text
     status = parse_version(version) | parse_status(engine.run("hw status", 20).text)
-    return status | {"warnings": warnings(status)}
+    if status["module"]:
+        wifi = engine.run("pm5 bwm wifi status", 15).text
+        status["module"]["wifi"] = _find(r"WiFi\.+ (.+)", wifi)
+    return status | {"connection": engine.connection, "warnings": warnings(status)}
 
 
 def read_to_flash(engine: Engine) -> dict[str, Any]:
@@ -34,7 +38,7 @@ def read_to_flash(engine: Engine) -> dict[str, Any]:
         return read(engine) | {"readable": True}
     except OtherProtocolError:
         unknown = parse_version(run_offline("hw version")) | parse_status("")
-        return unknown | {"readable": False}
+        return unknown | {"readable": False, "connection": choose_port()}
 
 
 def _find(pattern: str, text: str) -> str | None:

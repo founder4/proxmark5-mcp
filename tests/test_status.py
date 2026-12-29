@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from pm5mcp import status
-from pm5mcp.session import clean
+from pm5mcp.session import Result, clean
 
 DATA = Path(__file__).parent / "data"
 NEW = (DATA / "new.txt").read_text()
@@ -37,6 +37,20 @@ def test_a_new_device():
     warnings = " / ".join(status.warnings(found))
     assert "Module on firmware 1" in warnings
     assert "Battery at 0 %" in warnings
+
+
+class ModuleEngine:
+    connection = "tcp:192.0.2.1"
+
+    def run(self, command, limit_s):
+        wifi = "[+] WiFi................ connected, IP 192.0.2.1\n[+] WiFi sleep.......... min"
+        return Result(command, wifi if "wifi" in command else NEW, code=0, seconds=0.1)
+
+
+def test_the_status_says_how_it_is_connected():
+    found = status.read(ModuleEngine())
+    assert found["connection"] == "tcp:192.0.2.1"
+    assert found["module"]["wifi"] == "connected, IP 192.0.2.1"
 
 
 def test_antennas():

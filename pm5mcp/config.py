@@ -50,8 +50,10 @@ CLIENT = _path("PM5MCP_CLIENT") or (
     _built if _built.exists() else Path(shutil.which("proxmark3", path=SEARCH_PATH) or _built)
 )
 
-# Fixed port (e.g. "ble:Proxmark5"); empty = the only Proxmark connected over USB
+# Fixed port, wireless or not; empty = the only Proxmark connected over USB
 PORT = os.environ.get("PM5MCP_PORT", "")
+# What to use when there is none over USB, e.g. "tcp:Proxmark5.local" or "ble:Proxmark5"
+WIRELESS = os.environ.get("PM5MCP_WIRELESS", "")
 # Seconds without use before the port is released, so that other programs can have it
 IDLE = float(os.environ.get("PM5MCP_IDLE", "20"))
 

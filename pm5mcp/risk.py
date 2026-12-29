@@ -119,6 +119,24 @@ def _factory_data(options: Options) -> Risk | None:
     return None if options.has("load") else Risk(Level.READ)
 
 
+def _module_name(options: Options) -> Risk | None:
+    if not options.has("set"):
+        return Risk(Level.READ)
+    return Risk(
+        Level.IRREVERSIBLE,
+        "it restarts the module, and with some firmware neither Wi-Fi nor Bluetooth work again "
+        "until `hw reset` over USB",
+    )
+
+
+def _pairing(options: Options) -> Risk | None:
+    if options.has("off"):
+        return Risk(Level.IRREVERSIBLE, "anybody nearby could use the Proxmark, without a passkey")
+    if options.has("on", "key"):
+        return Risk(Level.IRREVERSIBLE, "whoever connects over Bluetooth will need the passkey")
+    return Risk(Level.READ)
+
+
 def _memory_info(options: Options) -> Risk | None:
     if options.has("write"):
         return Risk(Level.IRREVERSIBLE, "-w overwrites the signature stored in the memory")
@@ -190,6 +208,8 @@ RULES: dict[str, Rule] = {
     "hf 14b apdu": _apdu,
     "hf mfu restore": _ultralight_restore,
     "mem info": _memory_info,
+    "pm5 bwm ble pairing": _pairing,
+    "pm5 bwm name": _module_name,
     "pm5 factory": _factory_data,
     "smart raw": _apdu,
     **{name: _block_write(user) for name, user in BLOCK_WRITES.items()},
