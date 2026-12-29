@@ -44,6 +44,9 @@ PATTERNS = [
         r"(?P<secret>[0-9A-F]{2}(?: [0-9A-F]{2})+)"
     ),
     re.compile(r"(?i)\bpasskey\b\D{0,12}(?P<secret>\d{6})\b"),
+    re.compile(r"\bble pairing\b.*?\s--k\w*[ =]+(?P<secret>\S+)"),
+    # pm5 bwm wifi on --ssid Home --pwd "with spaces"
+    re.compile(r"\bwifi on\b.*?\s--p(?:wd?)?[ =]+(?P<secret>\"[^\"]*\"?|'[^']*'?|\S+)"),
     re.compile(r"(?i)\bsignature\b[. :]*(?P<secret>[0-9A-F]{64,})"),
     # PWD_AUTH frame of an NTAG/Ultralight in a trace: 1B + 4 bytes
     re.compile(r"\| Rdr \|1B {1,2}(?P<secret>[0-9A-Fa-f]{2}(?: {1,2}[0-9A-Fa-f]{2}){3})"),
