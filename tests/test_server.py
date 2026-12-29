@@ -314,6 +314,32 @@ async def test_emulations_wait_and_tell_the_proxmark_to_stop(monkeypatch, tmp_pa
     assert launched == [(simulate, "hw break")]
 
 
+@pytest.mark.parametrize("module_support", [True, False])
+async def test_flashing_a_device_that_cannot_be_checked_asks(monkeypatch, module_support):
+    """The os does not ask otherwise, but here nothing says that it is a Proxmark5."""
+    flashed = []
+    monkeypatch.setattr(flashing, "RESTART", 0)
+    monkeypatch.setattr(flashing.firmware, "check_flash", lambda parts, status: None)
+    monkeypatch.setattr(flashing.firmware, "supports_module", lambda: module_support)
+    monkeypatch.setattr(flashing.firmware, "flash", lambda _, parts: flashed.append(parts) or {})
+    monkeypatch.setattr(flashing.status, "read", lambda _: {"versions_match": True})
+    monkeypatch.setattr(audit, "record", lambda **_: None)
+    for readable, answer, done in [(True, NO, 1), (False, NO, 1), (False, YES, 2)]:
+        monkeypatch.setattr(
+            flashing.status, "read_to_flash", lambda _, readable=readable: {"readable": readable}
+        )
+        user = User(answer)
+        async with Client(app.mcp, elicitation_callback=user) as client:
+            await client.call_tool("pm5_flash", {"parts": ["os"]})
+        assert len(flashed) == done
+        assert len(user.questions) == (not readable)
+        assert all("only if it is a Proxmark5" in question for question in user.questions)
+        assert all(
+            ("does not support the battery module" in question) != module_support
+            for question in user.questions
+        )
+
+
 @pytest.mark.parametrize("in_dfu", [True, False])
 async def test_recovery_only_asks_when_it_is_possible(monkeypatch, tmp_path, in_dfu):
     monkeypatch.setattr(flashing.dfu, "find", lambda: {"in_dfu": in_dfu})

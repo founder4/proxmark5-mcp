@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from pm5mcp import config, dfu, elf, firmware, re_bridge
+from pm5mcp import config, dfu, elf, firmware, re_bridge, status
 from pm5mcp.errors import NotAllowedError, PM5Error
 from pm5mcp.session import Result
 
@@ -44,9 +44,38 @@ def test_module_version():
     assert re.match(r"V\d+", firmware.module_version())
 
 
+def version_information(state, version=b"Iceman/master/v4.1-2-gabc", magic=b"PM5V"):
+    """The `version_information_t` of the Proxmark3 source, between other things."""
+    return b"\xffPM3V\x80A\x00 |A\0" + magic + bytes([1, 1, state]) + version.ljust(50, b"\0")
+
+
+@pytest.mark.parametrize(
+    ("data", "version"),
+    [
+        (version_information(0), "Iceman/master/v4.1-2-gabc-unclean"),
+        (version_information(1), "Iceman/master/v4.1-2-gabc"),
+        (version_information(2), "Iceman/master/v4.1-2-gabc-suspect"),
+        (version_information(2, b"MyFork/x/v1"), "MyFork/x/v1-suspect"),
+        (version_information(1, magic=b"XXXX"), None),
+    ],
+)
+def test_versions_are_those_that_the_client_shows(data, version):
+    assert firmware.image_version(data) == version
+
+
+@pytest.mark.images
+@pytest.mark.client
+def test_the_built_images_are_of_the_version_of_the_client():
+    client = status.parse_version(status.run_offline("hw version"))["client"]
+    assert client
+    assert firmware.built_version(firmware.BOOTROM) == client
+    assert firmware.built_version(firmware.OS) == client
+
+
 # --- Checks before flashing ---
 
 GOOD = {
+    "readable": True,
     "model": "PM5",
     "client": "Iceman/test",
     "battery": {"charge_pct": 80},
@@ -99,6 +128,24 @@ def test_flashing_allowed():
 def test_flashing_rejected(parts, change, reason):
     with pytest.raises(NotAllowedError, match=reason):
         firmware.check_flash(parts, GOOD | change)
+
+
+UNREADABLE = {"readable": False, "model": None, "battery": None, "module": None}
+
+
+@pytest.mark.usefixtures("ready_to_flash")
+@pytest.mark.parametrize("parts", [["os"], ["os", "fpga"], ["bootrom", "os"]])
+def test_the_os_can_be_flashed_over_one_that_speaks_another_protocol(parts):
+    firmware.check_flash(parts, GOOD | UNREADABLE)
+    with pytest.raises(NotAllowedError, match="same version"):
+        firmware.check_flash(parts, GOOD | UNREADABLE | {"client": "other"})
+
+
+@pytest.mark.usefixtures("ready_to_flash")
+@pytest.mark.parametrize("parts", [["bootrom"], ["fpga"], ["module"], ["os", "module"]])
+def test_the_rest_waits_until_the_client_understands_the_device(parts):
+    with pytest.raises(NotAllowedError, match="os first"):
+        firmware.check_flash(parts, GOOD | UNREADABLE)
 
 
 @pytest.mark.usefixtures("ready_to_flash")

@@ -18,6 +18,11 @@ from ..permission import NOT_ASKED, Permission, Question, ask, require
 BACK_UP_FIRST = "run pm5_firmware(action='backup') first"
 BUILD_FIRST = "run pm5_firmware(action='build') first"
 NEEDS_PRESENCE = {"bootrom", "module"}  # if these go wrong, somebody has to be there
+UNREADABLE = (
+    "Its firmware speaks another protocol, so what is connected could not be checked: confirm only "
+    "if it is a Proxmark5."
+)
+NO_MODULE_SUPPORT = "The build does not support the battery module: only if yours does not have it."
 RESTART = 3  # seconds the Proxmark takes to come back after flashing
 
 
@@ -80,17 +85,25 @@ def _compare(file: str) -> dict[str, Any]:
 
 
 async def _flash_permission(parts: list[str]) -> Question:
-    if not NEEDS_PRESENCE & set(parts):
-        return NOT_ASKED
     try:
-        await in_thread(_check_flash, parts)
+        readable = await in_thread(_check_flash, parts)
     except (PM5Error, OSError, subprocess.SubprocessError):
         return NOT_ASKED  # it cannot be flashed: the tool will say why, no need to ask
-    return ask(
-        f"flash {', '.join(parts)}",
+    if not _needs_permission(parts, readable=readable):
+        return NOT_ASKED
+    consequences = (
         "While it lasts, do not unplug it, move it or touch the button. Confirm only if you are "
-        "next to it.",
+        "next to it."
     )
+    if not readable:
+        consequences += f"\n\n{UNREADABLE}"
+        if not firmware.supports_module():
+            consequences += f" {NO_MODULE_SUPPORT}"
+    return ask(f"flash {', '.join(parts)}", consequences)
+
+
+def _needs_permission(parts: list[str], *, readable: bool) -> bool:
+    return bool(NEEDS_PRESENCE & set(parts)) or not readable
 
 
 @tool(CHANGES)
@@ -103,11 +116,12 @@ async def pm5_flash(
     """Writes the firmware that was built, and checks the result. Experimental: tell the user.
 
     The user, who has to be next to it, confirms bootrom and module. It requires a valid backup,
-    image and client of the same version and, for the module, 50 % battery.
+    image and client of the same version and, for the module, 50 % battery. If the firmware speaks
+    another protocol than the client, start with the os: the user confirms that too.
     """
     chosen: list[str] = list(dict.fromkeys(parts))
-    await in_thread(_check_flash, chosen)
-    if NEEDS_PRESENCE & set(chosen):
+    readable = await in_thread(_check_flash, chosen)
+    if _needs_permission(chosen, readable=readable):
         require(permission, f"flash {', '.join(chosen)}")
     audit.record(action="flash", parts=chosen)
     answer = await with_progress(ctx, "flashing: do not unplug it", firmware.flash, engine, chosen)
@@ -117,8 +131,11 @@ async def pm5_flash(
     return answer
 
 
-def _check_flash(parts: list[str]) -> None:
-    firmware.check_flash(parts, status.read(engine))
+def _check_flash(parts: list[str]) -> bool:
+    """Fails if they cannot be flashed. Returns whether the status of the device was readable."""
+    found = status.read_to_flash(engine)
+    firmware.check_flash(parts, found)
+    return bool(found["readable"])
 
 
 async def _dfu_permission(action: str, file: str = "") -> Question:

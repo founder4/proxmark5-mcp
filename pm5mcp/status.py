@@ -7,6 +7,8 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from . import firmware
+from .errors import OtherProtocolError
+from .session import run_offline
 
 if TYPE_CHECKING:
     from .engine import Engine
@@ -21,6 +23,18 @@ def read(engine: Engine) -> dict[str, Any]:
     version = engine.run("hw version", 15).text
     status = parse_version(version) | parse_status(engine.run("hw status", 20).text)
     return status | {"warnings": warnings(status)}
+
+
+def read_to_flash(engine: Engine) -> dict[str, Any]:
+    """Like `read`, but it also works when the firmware speaks another protocol.
+
+    That is when it most needs flashing. Only the version of the client is known then.
+    """
+    try:
+        return read(engine) | {"readable": True}
+    except OtherProtocolError:
+        unknown = parse_version(run_offline("hw version")) | parse_status("")
+        return unknown | {"readable": False}
 
 
 def _find(pattern: str, text: str) -> str | None:

@@ -15,7 +15,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from . import config, scripts
-from .errors import BusyError, NoDeviceError, PM5Error
+from .errors import BusyError, NoDeviceError, OtherProtocolError, PM5Error
 from .ports import PortLock, choose_port, programs_using, usb_ports
 from .session import BUTTON, Result, Session
 
@@ -243,6 +243,8 @@ class Engine:
             try:
                 port = choose_port()
                 return self._open_port(port)
+            except OtherProtocolError:
+                raise  # it does answer: trying again would not change anything
             except NoDeviceError:
                 if time.monotonic() - started > 5:
                     raise  # it took too long to be a passing failure: it does not answer

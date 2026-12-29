@@ -16,6 +16,10 @@ class NoDeviceError(PM5Error):
     """There is no Proxmark, or it does not answer."""
 
 
+class OtherProtocolError(NoDeviceError):
+    """It answers, but its firmware is of a version that this client does not understand."""
+
+
 class BusyError(PM5Error):
     """Something else is using the Proxmark."""
 

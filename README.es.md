@@ -105,7 +105,7 @@ En otros, normalmente:
 | `pm5_commands` · `pm5_run` | Buscar entre los comandos del cliente, con su ayuda y su riesgo, y ejecutar cualquiera |
 | `pm5_task` | Ver o parar lo que esté en marcha |
 | `pm5_firmware` | Copiar, comparar y compilar el firmware |
-| `pm5_flash` · `pm5_dfu` | Flashear por partes y recuperar. **Experimental: aún sin probar con un aparato real** |
+| `pm5_flash` · `pm5_dfu` | Flashear por partes y recuperar. **Experimental: con un aparato real solo se ha probado a flashear el `os`** |
 | `pm5_prepare_re` | Preparar una copia del firmware para Ghidra, por ejemplo con [REA](https://github.com/morluto/rea) |
 
 ## Qué pide confirmación
@@ -114,7 +114,7 @@ En otros, normalmente:
 | Borrar una tarjeta | Leer, escuchar y emular |
 | Bloqueos, claves, contadores y configuración | **Escrituras normales**: clonar en una etiqueta, escribir bloques de datos, cambiar el UID de una tarjeta mágica y restaurar algunos tipos de volcado |
 | Órdenes en crudo que no sean lecturas conocidas, scripts y comandos sin clasificar | Flashear `os` y `fpga` |
-| Flashear `bootrom` o `module`, y recuperar por DFU | |
+| Flashear `bootrom` o `module`, flashear sobre un firmware que este cliente no puede leer, y recuperar por DFU | |
 
 **Las escrituras normales sustituyen lo que tuviera la tarjeta.** Solo `pm5_write_ntag` lo guarda antes: en las demás, pide
 primero un volcado.
@@ -159,7 +159,8 @@ Son variables de entorno. Solo hace falta indicar dónde está el cliente:
 | **Probado con aparato** | Proxmark5 con módulo de batería, en macOS, con la versión de Proxmark3 del 22 de diciembre de 2026 (`2b427737a`) |
 | **Probado con tarjetas reales** | Leer una NTAG213 y una MIFARE Classic EV1; poner, cambiar y quitar la contraseña de un clon de NTAG213; emular una NTAG213 ante un Flipper Zero |
 | **Pruebas sin aparato** | Pasan en macOS y Linux, también con la versión de Proxmark3 del 26 de diciembre de 2026 (`6e3b6d9`) |
-| **Sin probar todavía** | Flashear, recuperar por DFU, Bluetooth, un aparato en Linux y los modelos Proxmark3 |
+| **Flasheo probado** | El `os` de esa Proxmark5, sobre la misma versión (`029c9b0`, 28 de diciembre de 2026) |
+| **Sin probar todavía** | Flashear las demás partes o sobre otro protocolo, recuperar por DFU, Bluetooth, un aparato en Linux y los modelos Proxmark3 |
 
 Los problemas y los resultados con otros aparatos o tarjetas son bienvenidos en las
 [incidencias](https://github.com/founder4/proxmark5-mcp/issues). Quita antes las claves y los UID.

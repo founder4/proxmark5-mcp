@@ -6,8 +6,9 @@ import threading
 
 import pytest
 
-from pm5mcp import config, engine, inputs, ports
-from pm5mcp.errors import BusyError, NoDeviceError, PM5Error
+from pm5mcp import config, engine, inputs, ports, status
+from pm5mcp.errors import BusyError, NoDeviceError, OtherProtocolError, PM5Error
+from pm5mcp.session import Session
 
 OTHER = {1387: "other.py"}
 
@@ -59,6 +60,49 @@ def test_with_nobody_to_blame_it_gives_up_at_the_third(fake_engine, monkeypatch)
     with pytest.raises(NoDeviceError):
         fake_engine._open()
     assert FakeSession.attempts == 3
+
+
+def test_a_firmware_with_another_protocol_is_not_tried_again(fake_engine, monkeypatch):
+    def fail(port):
+        attempts.append(port)
+        raise OtherProtocolError("v13 and v14")
+
+    attempts = []
+    monkeypatch.setattr(engine, "Session", fail)
+    with pytest.raises(OtherProtocolError):
+        fake_engine._open()
+    assert len(attempts) == 1
+
+
+def test_the_session_tells_another_protocol_from_no_answer(monkeypatch, tmp_path):
+    """The lines of the client, colours included, with more output after them."""
+    fake = tmp_path / "client"
+    fake.write_text(
+        "#!/bin/sh\n"
+        "printf '[!!] \\033[31mCapabilities structure version sent by Proxmark3 is not the one "
+        "expected by this client! (v13 != v14)\\033[0m\\n'\n"
+        "printf '[!!] Please flash the Proxmark3 with a version matching the client.\\n'\n"
+        "printf 'one\\ntwo\\nthree\\nOFFLINE mode\\n'\n"
+    )
+    fake.chmod(0o700)
+    monkeypatch.setattr(config, "CLIENT", fake)
+    monkeypatch.setattr(config, "CAPTURES", tmp_path)
+    with pytest.raises(OtherProtocolError, match="protocol v13 and the client v14"):
+        Session("/dev/tty.test")
+
+
+def test_with_another_protocol_only_the_client_is_known(monkeypatch):
+    class Mute:
+        def run(self, command, limit_s):
+            raise OtherProtocolError("v13 and v14")
+
+    monkeypatch.setattr(
+        status, "run_offline", lambda command: " [ Client ]\n  Iceman/x-suspect 2026-12-28 21:32:46"
+    )
+    found = status.read_to_flash(Mute())
+    assert not found["readable"]
+    assert found["client"] == "Iceman/x-suspect"
+    assert found["model"] is found["module"] is found["battery"] is None
 
 
 def test_a_sniff_only_the_button_stops_is_never_interrupted(fake_engine, monkeypatch):

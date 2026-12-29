@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from . import config
-from .errors import NoDeviceError, PM5Error
+from .errors import NoDeviceError, OtherProtocolError, PM5Error
 
 BUTTON = (
     "ask the user for one short press of the Proxmark button (holding it starts the standalone "
@@ -28,6 +28,8 @@ BUTTON = (
 USB_START = 10  # seconds
 BLUETOOTH_START = 30
 INTERRUPT_GRACE = 10  # what a command gets to stop by itself after being interrupted
+# What the client says when the firmware speaks another protocol, with both versions
+OTHER_PROTOCOL = re.compile(r"Capabilities structure version .*\((v\d+) != (v\d+)\)")
 LONGEST_SOCKET_FOLDER = 70  # the path of a Unix socket is limited to about 100 characters
 
 
@@ -128,7 +130,7 @@ class Session:
                 "This client was built without Python support, which is required",
                 "rebuild it with the Python headers installed",
             )
-        return NoDeviceError(
+        return self._other_protocol() or NoDeviceError(
             f"The client could not open the Proxmark: {last_lines}",
             f"if it was left sniffing or emulating, {BUTTON}",
         )
@@ -141,9 +143,21 @@ class Session:
         # When the port fails the client starts anyway, in offline mode
         went_offline = self.port and "OFFLINE" in self._output.read_text(errors="replace")
         if not ready or went_offline:
-            last_lines = self._last_lines()
+            error = self._other_protocol() or NoDeviceError(
+                f"The Proxmark does not answer: {self._last_lines()}"
+            )
             self.close()
-            raise NoDeviceError(f"The Proxmark does not answer: {last_lines}")
+            raise error
+
+    def _other_protocol(self) -> OtherProtocolError | None:
+        found = OTHER_PROTOCOL.search(clean(self._output.read_text(errors="replace")))
+        if not found:
+            return None
+        return OtherProtocolError(
+            f"The firmware of the Proxmark speaks protocol {found[1]} and the client {found[2]}",
+            "they have to be of the same version: pm5_flash(parts=['os']) writes the one that was "
+            "built with the client",
+        )
 
     def _last_lines(self) -> str:
         lines = clean(self._output.read_text(errors="replace")).split("\n")

@@ -103,7 +103,7 @@ In others, usually:
 | `pm5_commands` · `pm5_run` | Search the client's commands, with their help and risk, and run any of them |
 | `pm5_task` | Check or stop what is running |
 | `pm5_firmware` | Back up, compare and build the firmware |
-| `pm5_flash` · `pm5_dfu` | Flash by parts, and recover. **Experimental: not yet tried on a real device** |
+| `pm5_flash` · `pm5_dfu` | Flash by parts, and recover. **Experimental: only flashing the `os` has been tried on a real device** |
 | `pm5_prepare_re` | Prepare a firmware backup for Ghidra, for example through [REA](https://github.com/morluto/rea) |
 
 ## What asks for confirmation
@@ -112,7 +112,7 @@ In others, usually:
 | Erasing a card | Reading, sniffing and emulating |
 | Locks, keys, counters and configuration | **Ordinary writes**: cloning to a tag, writing data blocks, changing the UID of a magic card, and restoring some kinds of dump |
 | Raw commands that are not known reads, scripts and unclassified commands | Flashing `os` and `fpga` |
-| Flashing `bootrom` or `module`, and DFU recovery | |
+| Flashing `bootrom` or `module`, flashing over a firmware that this client cannot read, and DFU recovery | |
 
 **Ordinary writes replace what the card had.** Only `pm5_write_ntag` saves it first: for the rest, ask for a dump before.
 
@@ -156,7 +156,8 @@ Environment variables, all optional except for telling it where the client is:
 | **Tried with a device** | Proxmark5 with battery module, on macOS, with the Proxmark3 version of 22 December 2026 (`2b427737a`) |
 | **Tried with real cards** | Reading an NTAG213 and a MIFARE Classic EV1; putting, changing and removing the password of an NTAG213 clone; emulating an NTAG213 for a Flipper Zero |
 | **Tests without a device** | They pass on macOS and Linux, also with the Proxmark3 version of 26 December 2026 (`6e3b6d9`) |
-| **Not tried yet** | Flashing, DFU recovery, Bluetooth, a device on Linux, and Proxmark3 models |
+| **Tried flashing** | The `os` of that Proxmark5, over the same version (`029c9b0`, 28 December 2026) |
+| **Not tried yet** | Flashing the other parts or over another protocol, DFU recovery, Bluetooth, a device on Linux, and Proxmark3 models |
 
 Problems and results with other devices or cards are welcome in the
 [issues](https://github.com/founder4/proxmark5-mcp/issues). Remove keys and UIDs first.

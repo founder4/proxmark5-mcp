@@ -44,14 +44,23 @@ UPGRADES = {
 }
 
 
+# The `version_information_t` of the source: magic, two ones, state of the source tree, version
+VERSION = re.compile(rb"PM[35]V\x01\x01([\x00-\x02])([^\0]{1,49})\0")
+TREE_STATES = {0: "-unclean", 1: "", 2: "-suspect"}
+
+
 def looks_like_firmware(data: bytes) -> bool:
     """The vector table starts with a stack in RAM and a reset address in flash."""
     return len(data) > OS_START and data[3] == 0x20 and data[7] == 0x08
 
 
 def image_version(data: bytes) -> str | None:
-    match = re.search(rb"Iceman/[\w./-]+", data)
-    return match.group(0).decode() if match else None
+    """As `hw version` shows it: the client adds the state of the source tree to the version."""
+    match = VERSION.search(data)
+    if not match:
+        return None
+    version = match[2].decode(errors="replace") + TREE_STATES[match[1][0]]
+    return version.split()[0]
 
 
 def built_version(image: Path) -> str | None:
@@ -159,7 +168,7 @@ def build(*, update: bool = False) -> dict[str, Any]:
         "commit": commit,
         "previous_commit": previous,
         "version": built_version(OS),
-        "battery_module_support": _supports_module(),
+        "battery_module_support": supports_module(),
     }
 
 
@@ -190,7 +199,7 @@ def _platform_has(pattern: str) -> bool:
     return platform.exists() and bool(re.search(pattern, platform.read_text(), re.M))
 
 
-def _supports_module() -> bool:
+def supports_module() -> bool:
     return _platform_has(r"^PLATFORM_EXTRAS=.*\bBWM\b")
 
 
@@ -216,7 +225,10 @@ def _in_repo(*command: str) -> str:
 
 
 def check_flash(parts: list[str], status: dict[str, Any]) -> None:
-    """Raises `NotAllowedError` unless it is safe to flash these parts on this device."""
+    """Raises `NotAllowedError` unless it is safe to flash these parts on this device.
+
+    If its status is not readable, the user has to confirm what device it is.
+    """
     _require_source()
     if not parts or any(part not in PARTS for part in parts):
         raise NotAllowedError(f"Valid parts: {', '.join(PARTS)}")
@@ -224,18 +236,29 @@ def check_flash(parts: list[str], status: dict[str, Any]) -> None:
         raise NotAllowedError(
             "There is no valid backup of the firmware", "run pm5_firmware(action='backup') first"
         )
-    if status["model"] != "PM5":
+    if not status["readable"]:
+        _check_unreadable(parts)
+    elif status["model"] != "PM5":
         raise NotAllowedError(f"The device identifies itself as {status['model']}, not as a PM5")
     for part, image in (("bootrom", BOOTROM), ("os", OS)):
         if part in parts:
             _check_same_version(image, status["client"])
-    if "os" in parts and status["module"] and not _supports_module():
+    if "os" in parts and status["module"] and not supports_module():
         raise NotAllowedError(
             "The device has the battery module, but the build has no support for it",
             "add PLATFORM_EXTRAS=BWM to Makefile.platform and build again",
         )
     if "module" in parts:
         _check_module(status)
+
+
+def _check_unreadable(parts: list[str]) -> None:
+    """The rest needs the new OS already in place, or the charge of the battery."""
+    if "os" not in parts or "module" in parts:
+        raise NotAllowedError(
+            "The firmware speaks another protocol, so the status of the device cannot be read",
+            "flash the os first, and the module once the client understands the device",
+        )
 
 
 def _check_same_version(image: Path, client: str | None) -> None:
