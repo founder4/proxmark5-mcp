@@ -53,11 +53,29 @@ def test_what_the_client_filled_in_is_missing(tmp_path):
         (f"{KEY_A} {OWN} {FF}", "key A known, key B default?"),
         (f"{KEY_A} {FACTORY} {FF}", "key A known, key B default"),
         (f"{FF} {OWN} {KEY_B}", "key A default, key B known"),
-        (f"{ZEROS} {OWN} {KEY_B}", "key A missing, key B known"),
+        (f"{ZEROS} {OWN} {KEY_B}", "key A zeros?, key B known"),
+        (f"{KEY_A} {OWN} {ZEROS}", "key A known, key B zeros?"),
+        (f"{KEY_A} {FACTORY} {ZEROS}", "key A known, key B known"),  # the card itself shows it
     ],
 )
 def test_the_state_of_the_keys(tmp_path, trailer, keys):
     assert rows(draw(dump(tmp_path / "a.bin", trailer)))["3"][-1] == keys
+
+
+def test_a_key_of_zeros_is_only_doubtful_if_the_file_may_have_filled_it_in(tmp_path):
+    drawn = draw(dump(tmp_path / "a.bin", f"{KEY_A} {OWN} {ZEROS}"))
+    assert drawn["keys"] == {"known": 1, "zeros?": 1, "missing": 30}
+    assert any(line.startswith("zeros?") for line in drawn["legend"])
+
+    key_file = tmp_path / "key.bin"
+    key_file.write_bytes(bytes(6) + b"\xff" * (192 - 6))  # there, a missing key is always FF
+    assert draw(key_file)["keys"] == {"known": 1, "default?": 31}
+
+    flipper = tmp_path / "a.nfc"
+    lines = [f"Block {number}: {' '.join(['??'] * 16)}" for number in range(64)]
+    lines[3] = f"Block 3: {ZEROS} {OWN} {ZEROS}"
+    flipper.write_text("\n".join(lines))
+    assert draw(flipper)["keys"] == {"known": 2, "missing": 30}
 
 
 def test_keys_are_hidden_unless_asked_for(tmp_path):
@@ -288,10 +306,10 @@ ONLY_B = "0F 00 FF 69"  # only key B reads the blocks, and it is never shown
     ("key_b", "blocks", "data", "note"),
     [
         (KEY_B, {"read": 4}, "00", "empty"),
-        (ZEROS, {"read": 1}, "??", ""),
+        (ZEROS, {"read": 1, "doubtful": 3}, "00", "empty, or not read"),
         (FF, {"read": 1, "doubtful": 3}, "00", "empty, or not read"),
     ],
-    ids=["known", "missing", "doubtful"],
+    ids=["known", "zeros", "default"],
 )
 def test_blocks_only_key_b_reads(tmp_path, key_b, blocks, data, note):
     """If that key is not known, the zeros may be what the client writes for want of the data."""

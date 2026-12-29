@@ -2,9 +2,9 @@
 """Draws the whole memory of a card from a saved file: what was read, what is missing and what
 each part asks for. It only reads files, so it does not need the Proxmark.
 
-The client fills what it could not read with zeros, and the keys it does not know with FF. Here
-they become unknown again whenever the rest of the file gives them away; otherwise they are marked
-as doubtful instead of taken for good.
+The client fills what it could not read with zeros, and the keys it does not know with FF or, in
+some dumps, with zeros. Here they become unknown again whenever the rest of the file gives them
+away; otherwise they are marked as doubtful instead of taken for good.
 """
 
 from __future__ import annotations
@@ -36,13 +36,17 @@ class Memory:
     classic: bool = False
     version: bytes = b""
     total: int = 0  # pages of the card, if the file says so
-    ff_may_be_unknown: bool = False
+    # Filler that may stand for a key that is not known, and how such a key is called
+    doubtful_keys: dict[int, str] = field(default_factory=dict)
     only_keys: bool = False
 
 
 class Row(NamedTuple):
     number: int
     cells: tuple[str, ...]
+
+
+FF_DOUBT, ZEROS_DOUBT = {0xFF: "default?"}, {0x00: "zeros?"}
 
 
 def draw(path: Path, *, show_keys: bool = False) -> dict[str, Any]:
@@ -130,15 +134,15 @@ def _classic_memory(data: bytes) -> Memory:
         access = Access.of(trailer)
         for number in blocks[:-1]:
             readers = access.data(number - blocks[0], len(blocks))[0] if access else "-"
-            unread = readers == "-" or (readers == "B" and not any(trailer[-KEY:]))
-            if unread and not any(units[number]):
+            if readers == "-" and not any(units[number]):
                 units[number] = [None] * BLOCK
-        if access is None and not any(trailer[KEY : KEY + 4]):
-            trailer[KEY : KEY + 4] = [None] * 4
+        if any(trailer[KEY : KEY + 4]):
+            continue  # it was read, so zeros may be a real key
+        trailer[KEY : KEY + 4] = [None] * 4
         for start in (0, BLOCK - KEY):
             if not any(trailer[start : start + KEY]):
                 trailer[start : start + KEY] = [None] * KEY
-    return Memory(units, classic=True, ff_may_be_unknown=True)
+    return Memory(units, classic=True, doubtful_keys=FF_DOUBT | ZEROS_DOUBT)
 
 
 def _key_file(data: bytes) -> Memory:
@@ -148,7 +152,7 @@ def _key_file(data: bytes) -> Memory:
     units: list[Bytes] = [[None] * BLOCK for _ in range(count)]
     for sector, blocks in enumerate(_sectors(count)):
         units[blocks[-1]] = [*keys[sector], *[None] * 4, *keys[half + sector]]
-    return Memory(units, classic=True, ff_may_be_unknown=True, only_keys=True)
+    return Memory(units, classic=True, doubtful_keys=FF_DOUBT, only_keys=True)
 
 
 # --- MIFARE Classic ---
@@ -231,10 +235,13 @@ def _classic(memory: Memory, *, show_keys: bool) -> dict[str, Any]:
     for sector, blocks in enumerate(_sectors(len(memory.units))):
         trailer = memory.units[blocks[-1]]
         access = Access.of(trailer)
-        b_is_certain = not memory.ff_may_be_unknown or bool(access and access.key_b_is_readable)
+        doubts = memory.doubtful_keys
+        # In a dump FF is certain for key A, and any key B that the card itself shows
+        doubts_a = doubts if memory.only_keys else {k: v for k, v in doubts.items() if k != 0xFF}
+        doubts_b = {} if access and access.key_b_is_readable else doubts
         states = (
-            _key_state(trailer[:KEY], certain=not memory.only_keys),
-            _key_state(trailer[-KEY:], certain=b_is_certain),
+            _key_state(trailer[:KEY], doubts_a),
+            _key_state(trailer[-KEY:], doubts_b),
         )
         keys.update(states)
         rows = []
@@ -243,7 +250,7 @@ def _classic(memory: Memory, *, show_keys: bool) -> dict[str, Any]:
             read, write = access.data(position, len(blocks)) if access else ("?", "?")
             data = memory.units[number]
             note = _block_note(number, data, read)
-            if read == "B" and states[1] == "default?" and not any(data):
+            if read == "B" and states[1] in doubts.values() and not any(data):
                 doubtful += 1
                 note = "empty, or not read: it asks for key B, which may be missing"
             rows.append(Row(number, (_hex(data), read, write, note)))
@@ -261,6 +268,11 @@ def _classic(memory: Memory, *, show_keys: bool) -> dict[str, Any]:
         legend.append(
             "default?: FFFFFFFFFFFF, which is also what the client writes for a missing key"
         )
+    if keys["zeros?"]:
+        legend.append(
+            "zeros?: 000000000000, which some dumps also have for a missing key. In the key file "
+            "of the client it is certain"
+        )
     if not show_keys:
         legend.append("**: hidden key")
     return {
@@ -272,12 +284,13 @@ def _classic(memory: Memory, *, show_keys: bool) -> dict[str, Any]:
     }
 
 
-def _key_state(key: Bytes, *, certain: bool) -> str:
+def _key_state(key: Bytes, doubts: dict[int, str]) -> str:
     if None in key:
         return "missing"
-    if all(byte == 0xFF for byte in key):
-        return "default" if certain else "default?"
-    return "known"
+    repeated = key[0] if len(set(key)) == 1 else None
+    if repeated in doubts:
+        return doubts[repeated]
+    return "default" if repeated == 0xFF else "known"
 
 
 def _trailer(trailer: Bytes, *, show_keys: bool) -> str:
